@@ -1,0 +1,6 @@
+{
+  "source": "portal",
+  "received_at": "2026-10-15T19:00:00+05:30",
+  "raw_sender_or_email_header": "portal account: dev.patel@example.invalid",
+  "original_filename": "dev_assignment1.txt"
+}

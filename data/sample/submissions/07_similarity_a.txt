@@ -1,0 +1,7 @@
+Q1: A relation is a set of rows described by attributes.
+
+Q2: A library database should keep each book title separate from each physical copy. A Book relation can use book_id as its primary key, while a Copy relation uses copy_id and stores book_id as a foreign key. This avoids repeating title details for every copy and lets a copy be tracked independently. For authors, I would add an Author relation and a linking table for books with multiple authors.
+
+Q3: I would separate Student, Course, and Enrollment to avoid repeated facts.
+
+Q4: Atomic transactions either complete all operations or undo them.

@@ -1,0 +1,11 @@
+{
+  "notes": [
+    {
+      "student_id": "S0007",
+      "granted_by": "TA",
+      "granted_at": "2026-10-14T12:00:00+05:30",
+      "extension_until": "2026-10-17T23:59:00+05:30",
+      "reason": "Synthetic approved extension for testing."
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+Q1: A relation is a collection of tuples using a defined set of attributes.
+
+Q2: A library database should keep each book title separate from each physical copy. A Book relation can use book_id as its primary key, while a Copy relation uses copy_id and stores book_id as a foreign key. This avoids repeating title details for every copy and lets a copy be tracked independently. I would also record a loan separately so each checkout has its own date and identifier.
+
+Q3: Normalization places student, course, and enrollment facts into separate related tables.
+
+Q4: Atomicity is all-or-nothing behavior for a transaction.

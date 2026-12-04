@@ -1,0 +1,9 @@
+Roll: CSE/22/045
+
+Q1: A relation is defined over attributes and contains tuples, each representing a record.
+
+Q2: Use Book(book_id, title) and Copy(copy_id, book_id); these keys identify a title and an individual copy.
+
+Q3: Student, Course, and Enrollment tables reduce duplication and represent the enrollment relationship.
+
+Q4: Atomicity provides all-or-nothing transaction behavior. An index can make a lookup faster.

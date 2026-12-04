@@ -1,0 +1,7 @@
+Q1: A relation contains tuples organized by attributes.
+
+Q2: Book and Copy relations can be associated through a key.
+
+Q3: Use separate relations for students, courses, and enrollment.
+
+Q4: Atomicity is the all-or-nothing property of a transaction.

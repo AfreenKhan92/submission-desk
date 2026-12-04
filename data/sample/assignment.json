@@ -1,0 +1,112 @@
+{
+  "assignment_id": "db101-assignment-1",
+  "title": "Relational Design and Database Fundamentals",
+  "deadline": "2026-10-15T23:59:00+05:30",
+  "questions": [
+    {
+      "question_no": 1,
+      "text": "Explain the relational model and distinguish a relation from a tuple.",
+      "max_marks": 20
+    },
+    {
+      "question_no": 2,
+      "text": "Design a relational schema for a small library and justify its keys.",
+      "max_marks": 30
+    },
+    {
+      "question_no": 3,
+      "text": "Normalize a sample enrollment relation and explain the resulting tables.",
+      "max_marks": 25
+    },
+    {
+      "question_no": 4,
+      "text": "Describe transaction atomicity and one practical use of an index.",
+      "max_marks": 25
+    }
+  ],
+  "word_limit": 1500,
+  "rubric": {
+    "questions": [
+      {
+        "question_no": 1,
+        "criteria": [
+          {
+            "criterion_id": "q1_accuracy",
+            "description": "Technical accuracy and correct use of concepts.",
+            "weight": 0.4
+          },
+          {
+            "criterion_id": "q1_reasoning",
+            "description": "Explanation, evidence, and quality of reasoning.",
+            "weight": 0.35
+          },
+          {
+            "criterion_id": "q1_clarity",
+            "description": "Organization and clarity of the response.",
+            "weight": 0.25
+          }
+        ]
+      },
+      {
+        "question_no": 2,
+        "criteria": [
+          {
+            "criterion_id": "q2_accuracy",
+            "description": "Technical accuracy and correct use of concepts.",
+            "weight": 0.4
+          },
+          {
+            "criterion_id": "q2_reasoning",
+            "description": "Explanation, evidence, and quality of reasoning.",
+            "weight": 0.35
+          },
+          {
+            "criterion_id": "q2_clarity",
+            "description": "Organization and clarity of the response.",
+            "weight": 0.25
+          }
+        ]
+      },
+      {
+        "question_no": 3,
+        "criteria": [
+          {
+            "criterion_id": "q3_accuracy",
+            "description": "Technical accuracy and correct use of concepts.",
+            "weight": 0.4
+          },
+          {
+            "criterion_id": "q3_reasoning",
+            "description": "Explanation, evidence, and quality of reasoning.",
+            "weight": 0.35
+          },
+          {
+            "criterion_id": "q3_clarity",
+            "description": "Organization and clarity of the response.",
+            "weight": 0.25
+          }
+        ]
+      },
+      {
+        "question_no": 4,
+        "criteria": [
+          {
+            "criterion_id": "q4_accuracy",
+            "description": "Technical accuracy and correct use of concepts.",
+            "weight": 0.4
+          },
+          {
+            "criterion_id": "q4_reasoning",
+            "description": "Explanation, evidence, and quality of reasoning.",
+            "weight": 0.35
+          },
+          {
+            "criterion_id": "q4_clarity",
+            "description": "Organization and clarity of the response.",
+            "weight": 0.25
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+Q1: A relation describes attributes and tuples; a tuple is one record.
+
+Q2: A Book key identifies titles and a Copy key identifies copies.
+
+Q3: Use separate Student, Course, and Enrollment relations.
+
+Q4: Atomicity means a transaction commits as a unit or rolls back.

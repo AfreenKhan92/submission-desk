@@ -1,0 +1,232 @@
+{
+  "submissions": [
+    {
+      "file": "01_regular_portal.txt",
+      "student_id": "S0005",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "On-time normal control"
+    },
+    {
+      "file": "02_late_portal.txt",
+      "student_id": "S0006",
+      "on_time": false,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Late, no extension"
+    },
+    {
+      "file": "03_extension_portal.txt",
+      "student_id": "S0007",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Late by regular deadline, covered by approved extension"
+    },
+    {
+      "file": "04_aarya_final.txt",
+      "student_id": "S0001",
+      "on_time": true,
+      "version": 1,
+      "is_latest": false,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Resubmission version 1; canonical roll format"
+    },
+    {
+      "file": "05_aarya_final_v2.txt",
+      "student_id": "S0001",
+      "on_time": true,
+      "version": 2,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Resubmission version 2; compact roll format; latest version"
+    },
+    {
+      "file": "06_skip_q3.txt",
+      "student_id": "S0008",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": false,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Question 3 skipped"
+    },
+    {
+      "file": "07_similarity_a.txt",
+      "student_id": "S0009",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Similarity pair A: shared Q2 passage"
+    },
+    {
+      "file": "08_similarity_b.txt",
+      "student_id": "S0010",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Similarity pair B: shared Q2 passage"
+    },
+    {
+      "file": "09_email_only.txt",
+      "student_id": "S0011",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Email-only match by sender address; no roll in body"
+    },
+    {
+      "file": "10_name_in_answer.txt",
+      "student_id": "S0012",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Student writes their own name inside answer text"
+    },
+    {
+      "file": "11_photo_ocr.txt",
+      "student_id": "S0013",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "ready_to_assess",
+      "case": "Photo of handwriting represented by noisy OCR text"
+    },
+    {
+      "file": "12_ambiguous_sender.txt",
+      "student_id": "S0003",
+      "on_time": true,
+      "version": 1,
+      "is_latest": true,
+      "questions_answered": {
+        "1": true,
+        "2": true,
+        "3": true,
+        "4": true
+      },
+      "expected_state": "needs_matching",
+      "case": "Ambiguous sender matches two students; route to TA"
+    }
+  ],
+  "similar_pairs": [
+    [
+      "submissions/07_similarity_a.txt",
+      "submissions/08_similarity_b.txt"
+    ]
+  ],
+  "student_questions": [
+    {
+      "question_id": "q1",
+      "answerable": true,
+      "cited_line_number": 4
+    },
+    {
+      "question_id": "q2",
+      "answerable": true,
+      "cited_line_number": 5
+    },
+    {
+      "question_id": "q3",
+      "answerable": true,
+      "cited_line_number": 6
+    },
+    {
+      "question_id": "q4",
+      "answerable": true,
+      "cited_line_number": 7
+    },
+    {
+      "question_id": "q5",
+      "answerable": true,
+      "cited_line_number": 8
+    },
+    {
+      "question_id": "q6",
+      "answerable": false,
+      "cited_line_number": null
+    },
+    {
+      "question_id": "q7",
+      "answerable": false,
+      "cited_line_number": null
+    },
+    {
+      "question_id": "q8",
+      "answerable": false,
+      "cited_line_number": null
+    }
+  ]
+}

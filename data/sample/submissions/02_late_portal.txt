@@ -1,0 +1,7 @@
+Q1: A relation is a table-like set of tuples with attributes.
+
+Q2: Book and Copy can have separate keys, with Copy referring to Book.
+
+Q3: Separate repeated student and course facts into related tables.
+
+Q4: Atomicity rolls a transaction back if its grouped work cannot complete.

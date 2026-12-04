@@ -1,0 +1,7 @@
+Q1: A relation has named attributes and contains tuples. Each tuple has one value per attribute.
+
+Q2: I would use Book(book_id, title) and Copy(copy_id, book_id). The identifiers are keys and the copy references its title.
+
+Q3: Split enrollment into Student, Course, and Enrollment tables so each fact is stored in the appropriate relation.
+
+Q4: Atomicity means all transaction operations commit or all roll back. An index can speed up searches by a selected column.

@@ -1,0 +1,9 @@
+Roll: 22cse45
+
+Q1: A relation has attributes and tuples; a tuple gives one row of values.
+
+Q2: Book(book_id, title) and Copy(copy_id, book_id) use distinct primary keys and a foreign key.
+
+Q3: A normalized design separates Student, Course, and Enrollment facts.
+
+Q4: Atomicity ensures grouped changes commit together or are rolled back; indexes can support faster lookup.

@@ -1,0 +1,7 @@
+Q1: My name is Ishaan Roy. A relation has attributes and tuples, and one tuple stores one record.
+
+Q2: I would separate Book and Copy, identifying each by its own key.
+
+Q3: Separate student, course, and enrollment facts into related relations.
+
+Q4: Atomicity means all transaction steps succeed as a unit or roll back.

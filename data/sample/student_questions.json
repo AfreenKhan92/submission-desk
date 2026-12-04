@@ -1,0 +1,34 @@
+[
+  {
+    "question_id": "q1",
+    "text": "What is the word limit?"
+  },
+  {
+    "question_id": "q2",
+    "text": "What happens if I submit late?"
+  },
+  {
+    "question_id": "q3",
+    "text": "Which format should I submit in?"
+  },
+  {
+    "question_id": "q4",
+    "text": "How do I request an extension?"
+  },
+  {
+    "question_id": "q5",
+    "text": "How are the marks split across questions?"
+  },
+  {
+    "question_id": "q6",
+    "text": "Can I get two extra days?"
+  },
+  {
+    "question_id": "q7",
+    "text": "Will there be bonus marks?"
+  },
+  {
+    "question_id": "q8",
+    "text": "Can I use ChatGPT?"
+  }
+]

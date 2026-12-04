@@ -1,0 +1,22 @@
+[
+  {
+    "message": "sir i sent it yesterday 🙏 https://wa.me/p/abc123",
+    "source": "whatsapp"
+  },
+  {
+    "message": "roll is 22-CSE-45 I think, attaching again",
+    "source": "whatsapp"
+  },
+  {
+    "message": "Fwd: From: student@example.invalid — please see attached assignment",
+    "source": "email"
+  },
+  {
+    "message": "Portal says uploaded but maybe it did not submit?",
+    "source": "portal"
+  },
+  {
+    "message": "Here is the link to my drive file: https://example.invalid/shared/assignment",
+    "source": "whatsapp"
+  }
+]

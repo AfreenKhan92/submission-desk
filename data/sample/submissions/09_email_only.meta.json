@@ -1,0 +1,6 @@
+{
+  "source": "email",
+  "received_at": "2026-10-15T22:10:00+05:30",
+  "raw_sender_or_email_header": "From: tara.bose@example.invalid; Subject: assignment; no roll in message",
+  "original_filename": "assignment.txt"
+}

@@ -1,0 +1,66 @@
+"""Minimal SQLite queue for human follow-up items."""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+ReviewKind = Literal["match", "help_question", "stuck"]
+DB_PATH = Path(__file__).resolve().parents[2] / "data" / "review_queue.sqlite3"
+
+
+def _connect(db_path: Path | None = None) -> sqlite3.Connection:
+    """Open the TA queue and enforce its small, fixed item-kind vocabulary."""
+    path = db_path or DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS review_queue (
+            item_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('match', 'help_question', 'stuck')),
+            reason TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            resolved_by TEXT,
+            resolved_at TEXT
+        )
+        """
+    )
+    return connection
+
+
+def add_item(
+    item_id: str,
+    kind: ReviewKind,
+    reason: str,
+    db_path: Path | None = None,
+) -> None:
+    """Add an unresolved match, question, or stuck item to the TA queue."""
+    with closing(_connect(db_path)) as connection, connection:
+        connection.execute(
+            """
+            INSERT INTO review_queue (item_id, kind, reason, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (item_id, kind, reason, datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def resolve_item(
+    item_id: str, resolved_by: str, db_path: Path | None = None
+) -> None:
+    """Record who resolved an item and when, rejecting unknown or resolved IDs."""
+    with closing(_connect(db_path)) as connection, connection:
+        cursor = connection.execute(
+            """
+            UPDATE review_queue
+            SET resolved_by = ?, resolved_at = ?
+            WHERE item_id = ? AND resolved_at IS NULL
+            """,
+            (resolved_by, datetime.now(timezone.utc).isoformat(), item_id),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError(f"unresolved review item not found: {item_id}")

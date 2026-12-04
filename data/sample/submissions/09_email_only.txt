@@ -1,0 +1,7 @@
+Q1: A relation organizes tuples under named attributes.
+
+Q2: Book and Copy should have separate identifiers, and Copy can reference Book.
+
+Q3: Separate the enrollment relationship from student and course details.
+
+Q4: Atomicity means a database transaction is all-or-nothing.

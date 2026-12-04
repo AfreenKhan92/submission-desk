@@ -1,0 +1,7 @@
+Q1: A relati0n has attributes and tuples; a tuple is one row of values.
+
+Q2: Book(book_id, title) and Copy(copy_id, book_id) use keys and a reference.
+
+Q3: Student, C0urse, and Enrollment tables reduce repeated facts.
+
+Q4: Atomicity means all operations c0mmit or roll back together.

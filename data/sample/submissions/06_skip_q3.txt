@@ -1,0 +1,5 @@
+Q1: A relation has attributes and tuples; tuples contain values for its attributes.
+
+Q2: A Book relation and a Copy relation can be linked by book_id.
+
+Q4: A transaction is atomic if its operations all succeed or all roll back.
