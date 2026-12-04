@@ -1,0 +1,130 @@
+"""Deterministic checks for dates, answer headings, and word limits."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Sequence
+
+from submission_desk.schemas import Field, Question
+
+MINIMUM_ANSWER_LENGTH = 20
+WORD_PATTERN = re.compile(r"\b[\w'-]+\b", re.UNICODE)
+HEADING_PATTERN = re.compile(
+    r"^\s*(?:Q(?:uestion)?\s*(?P<q_number>\d+)|(?P<d_number>\d+)\.)"
+    r"\s*(?:[:.)-]\s*)?(?P<answer>.*)$",
+    re.IGNORECASE,
+)
+
+
+def _format_datetime(value: datetime) -> str:
+    """Format timestamps consistently in evidence while preserving their offset."""
+    return value.isoformat(sep=" ", timespec="minutes")
+
+
+def check_on_time(
+    received_at: datetime | None,
+    deadline: datetime,
+    extension_until: datetime | None,
+) -> Field[bool]:
+    """Compare known timestamps directly; unknown receipt time remains unknown."""
+    if received_at is None:
+        return Field[bool](value=None, source="received_at")
+
+    effective_deadline = extension_until or deadline
+    on_time = received_at <= effective_deadline
+    if extension_until is None:
+        evidence = (
+            f"received {_format_datetime(received_at)} "
+            f"{'<=' if on_time else '>'} deadline {_format_datetime(deadline)}, "
+            "extension_until none"
+        )
+    else:
+        evidence = (
+            f"received {_format_datetime(received_at)} "
+            f"{'<=' if on_time else '>'} effective extension_until "
+            f"{_format_datetime(extension_until)} "
+            f"(regular deadline {_format_datetime(deadline)})"
+        )
+    return Field[bool](value=on_time, evidence=evidence, source="rule_check")
+
+
+def count_words(text: str) -> int:
+    """Count word-like tokens deterministically without model interpretation."""
+    return len(WORD_PATTERN.findall(text))
+
+
+def within_word_limit(text: str, word_limit: int) -> bool:
+    """Return whether the deterministic word count does not exceed its limit."""
+    return count_words(text) <= word_limit
+
+
+def detect_questions_answered(
+    text: str, questions: Sequence[Question | int]
+) -> dict[int, Field[bool]]:
+    """Detect recognized question headings and require a minimum answer length."""
+    question_numbers = [
+        question if isinstance(question, int) else question.question_no
+        for question in questions
+    ]
+    sections: dict[int, list[tuple[str, str]]] = {}
+    current_number: int | None = None
+    current_heading: str | None = None
+    current_answer: list[str] = []
+    recognized_headings: list[str] = []
+
+    def save_current() -> None:
+        if current_number is not None and current_heading is not None:
+            sections.setdefault(current_number, []).append(
+                (current_heading, "\n".join(current_answer))
+            )
+
+    for line in text.splitlines():
+        match = HEADING_PATTERN.match(line)
+        if match is not None:
+            save_current()
+            raw_number = match.group("q_number") or match.group("d_number")
+            current_number = int(raw_number)
+            current_heading = line.strip()
+            current_answer = [match.group("answer").strip()]
+            recognized_headings.append(current_heading)
+        elif current_number is not None:
+            current_answer.append(line.strip())
+    save_current()
+
+    results: dict[int, Field[bool]] = {}
+    for question_no in question_numbers:
+        matching_sections = sections.get(question_no, [])
+        if matching_sections:
+            heading, answer = next(
+                (
+                    (section_heading, section_answer)
+                    for section_heading, section_answer in matching_sections
+                    if len(re.sub(r"\s+", "", section_answer))
+                    >= MINIMUM_ANSWER_LENGTH
+                ),
+                matching_sections[0],
+            )
+            has_answer = (
+                len(re.sub(r"\s+", "", answer)) >= MINIMUM_ANSWER_LENGTH
+            )
+            results[question_no] = Field[bool](
+                value=has_answer,
+                evidence=heading,
+                source="submission_text",
+            )
+        elif recognized_headings:
+            results[question_no] = Field[bool](
+                value=False,
+                evidence=(
+                    f"No Q{question_no} heading; recognized heading line: "
+                    f"{recognized_headings[0]}"
+                ),
+                source="submission_text",
+            )
+        else:
+            results[question_no] = Field[bool](
+                value=None,
+                source="submission_text",
+            )
+    return results

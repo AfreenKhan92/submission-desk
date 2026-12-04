@@ -1,0 +1,367 @@
+"""Tests for the deterministic intake, matching, and rule-check workflow."""
+
+import ast
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from submission_desk import intake, review_queue
+from submission_desk.matcher import normalize_roll, resolve_match
+from submission_desk.orchestrator import run_pipeline
+from submission_desk.rules import (
+    check_on_time,
+    count_words,
+    detect_questions_answered,
+    within_word_limit,
+)
+from submission_desk.schemas import Assignment
+from submission_desk.states import State
+from submission_desk.submission_store import submission_count
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE_DIR = ROOT / "data" / "sample"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("CSE/22/045", ("CSE", "22", "045")),
+        ("22cse45", ("CSE", "22", "045")),
+        ("cse 22 45", ("CSE", "22", "045")),
+        ("CSE-22-045", ("CSE", "22", "045")),
+        ("22/CSE/045", ("CSE", "22", "045")),
+        ("cse/22/45", ("CSE", "22", "045")),
+        ("  CSE / 22 / 045  ", ("CSE", "22", "045")),
+        ("22-CSE-45", ("CSE", "22", "045")),
+        ("not-a-roll", None),
+        ("CSE/2022/045", None),
+    ],
+)
+def test_normalize_roll_formats(
+    raw: str, expected: tuple[str, str, str] | None
+) -> None:
+    """Supported roll shapes normalize consistently and malformed input stays unknown."""
+    assert normalize_roll(raw) == expected
+
+
+def test_check_on_time_deadline_and_extension_cases() -> None:
+    """Deadline comparison is deterministic and unknown receipt time is not guessed."""
+    deadline = datetime(2026, 11, 3, 17, 0, tzinfo=timezone.utc)
+    before = datetime(2026, 11, 3, 16, 59, tzinfo=timezone.utc)
+    after = datetime(2026, 11, 3, 17, 1, tzinfo=timezone.utc)
+    extension = datetime(2026, 11, 3, 18, 0, tzinfo=timezone.utc)
+
+    assert check_on_time(before, deadline, None).value is True
+    assert check_on_time(after, deadline, None).value is False
+    assert check_on_time(after, deadline, extension).value is True
+    assert check_on_time(deadline, deadline, None).value is True
+    unknown = check_on_time(None, deadline, None)
+    assert unknown.value is None
+    assert unknown.evidence is None
+
+
+def test_question_detection_handles_skipped_and_unheaded_text() -> None:
+    """A missing question is false only when other recognized headings exist."""
+    assignment = Assignment.model_validate_json(
+        (SAMPLE_DIR / "assignment.json").read_text(encoding="utf-8")
+    )
+    skipped_text = (
+        SAMPLE_DIR / "submissions" / "06_skip_q3.txt"
+    ).read_text(encoding="utf-8")
+    detected = detect_questions_answered(skipped_text, assignment.questions)
+    assert {
+        question_no: detected[question_no].value
+        for question_no in (1, 2, 3, 4)
+    } == {1: True, 2: True, 3: False, 4: True}
+    assert "recognized heading line" in (detected[3].evidence or "")
+
+    short_answer = detect_questions_answered("Q1: too short", [1])
+    assert short_answer[1].value is False
+
+    unheaded = detect_questions_answered("Plain prose with no question labels.", [1, 2])
+    assert all(value.value is None for value in unheaded.values())
+    assert all(value.evidence is None for value in unheaded.values())
+
+
+def test_word_count_and_limit_are_plain_deterministic_rules() -> None:
+    """Word count and limit checks make no model-dependent decisions."""
+    assert count_words("one, two and three.") == 4
+    assert within_word_limit("one two", 2) is True
+    assert within_word_limit("one two three", 2) is False
+
+
+def _db_paths(tmp_path: Path) -> dict[str, Path]:
+    """Provide isolated SQLite paths for pipeline tests."""
+    return {
+        "identity_db_path": tmp_path / "identity.sqlite3",
+        "submission_db_path": tmp_path / "submissions.sqlite3",
+        "review_db_path": tmp_path / "review.sqlite3",
+        "audit_db_path": tmp_path / "audit.sqlite3",
+        "trace_path": tmp_path / "trace.log",
+    }
+
+
+def test_pipeline_is_idempotent_routes_ambiguous_match_and_versions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rerun adds no duplicate intake rows and does not auto-link a name."""
+    paths = _db_paths(tmp_path)
+    first = run_pipeline(SAMPLE_DIR, **paths)
+    capsys.readouterr()
+
+    ambiguous = next(
+        item
+        for item in first
+        if Path(item.submission.files[0].path).name == "12_ambiguous_sender.txt"
+    )
+    assert ambiguous.match.status == "ambiguous"
+    assert ambiguous.submission.student_id.value is None
+    assert ambiguous.submission.state == State.NEEDS_MATCHING
+    assert ambiguous.submission.version is None
+    assert ambiguous.submission.is_latest is None
+    assert {
+        candidate.student_id for candidate in ambiguous.match.candidates
+    } >= {"S0003", "S0004"}
+
+    version_one = next(
+        item
+        for item in first
+        if Path(item.submission.files[0].path).name == "04_aarya_final.txt"
+    )
+    version_two = next(
+        item
+        for item in first
+        if Path(item.submission.files[0].path).name == "05_aarya_final_v2.txt"
+    )
+    assert (version_one.submission.version, version_one.submission.is_latest) == (
+        1,
+        False,
+    )
+    assert (version_two.submission.version, version_two.submission.is_latest) == (
+        2,
+        True,
+    )
+    assert submission_count(paths["submission_db_path"]) == 12
+
+    second = run_pipeline(SAMPLE_DIR, **paths)
+    capsys.readouterr()
+    assert len(second) == 12
+    assert submission_count(paths["submission_db_path"]) == 12
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        row = connection.execute(
+            "SELECT kind FROM review_queue WHERE item_id = ?",
+            (ambiguous.submission.submission_id,),
+        ).fetchone()
+    assert row == ("match",)
+    trace_lines = paths["trace_path"].read_text(encoding="utf-8").splitlines()
+    assert trace_lines[-1].startswith(
+        "ALL - | summary | matched=11, needs_matching=1, stuck=0"
+    )
+    assert all(
+        len(line.split(" | ")) == 4
+        and (
+            line.split(" | ", maxsplit=1)[0].split(" ", maxsplit=1)[0] == "ALL"
+            or len(
+                line.split(" | ", maxsplit=1)[0].split(" ", maxsplit=1)[0]
+            )
+            == 8
+        )
+        for line in trace_lines
+    )
+    assert not any("00000000" in line for line in trace_lines)
+    ambiguous_trace = next(
+        line
+        for line in trace_lines
+        if "12_ambiguous_sender.txt | matcher |" in line
+    )
+    assert "identifier='S. Rao'" in ambiguous_trace
+    ambiguous_version_trace = next(
+        line
+        for line in trace_lines
+        if "12_ambiguous_sender.txt | version |" in line
+    )
+    assert "version=None; latest=None" in ambiguous_version_trace
+    assert "student not matched, version unknown" in ambiguous_version_trace
+    resubmission_version_trace = next(
+        line
+        for line in trace_lines
+        if "05_aarya_final_v2.txt | version |" in line
+    )
+    assert (
+        "ordered by received_at for known matched student"
+        in resubmission_version_trace
+    )
+
+
+def test_low_confidence_ocr_keeps_answers_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OCR below the configured cutoff yields unknown answer flags at intake."""
+    monkeypatch.setenv("OCR_CONFIDENCE_THRESHOLD", "0.80")
+    submission = intake.ingest(
+        SAMPLE_DIR / "submissions" / "11_photo_ocr.meta.json"
+    )
+    assert submission.low_confidence is True
+    assert set(submission.questions_answered) == {1, 2, 3, 4}
+    assert all(field.value is None for field in submission.questions_answered.values())
+
+
+def test_resolve_match_records_human_evidence_and_advances_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A TA resolution is persisted as evidence before moving to assessment."""
+    paths = _db_paths(tmp_path)
+    results = run_pipeline(SAMPLE_DIR, **paths)
+    capsys.readouterr()
+    ambiguous = next(
+        item for item in results if item.match.status == "ambiguous"
+    )
+
+    resolved = resolve_match(
+        ambiguous.submission.submission_id,
+        "S0003",
+        "ta-7",
+        identity_db_path=paths["identity_db_path"],
+        review_db_path=paths["review_db_path"],
+        audit_db_path=paths["audit_db_path"],
+    )
+
+    assert resolved.state == State.READY_TO_ASSESS
+    assert resolved.student_id.value == "S0003"
+    assert resolved.student_id.source == "human_review"
+    assert resolved.version == 1
+    assert resolved.is_latest is True
+    assert resolved.on_time.value is True
+    assert resolved.on_time.evidence is not None
+    with sqlite3.connect(paths["identity_db_path"]) as connection:
+        row = connection.execute(
+            "SELECT student_id, evidence, resolved_by FROM match_resolutions"
+        ).fetchone()
+    assert row[0] == "S0003"
+    assert "Human match resolution" in row[1]
+    assert row[2] == "ta-7"
+
+
+def test_late_ambiguous_submission_recomputes_after_human_resolution(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Resolving fixture 12 recomputes its unknown late status and version."""
+    sample_dir = tmp_path / "sample"
+    submissions_dir = sample_dir / "submissions"
+    submissions_dir.mkdir(parents=True)
+    for file_name in ("assignment.json", "class_list.csv", "extensions.json"):
+        shutil.copy2(SAMPLE_DIR / file_name, sample_dir / file_name)
+    for file_name in ("12_ambiguous_sender.txt", "12_ambiguous_sender.meta.json"):
+        shutil.copy2(SAMPLE_DIR / "submissions" / file_name, submissions_dir)
+    meta_path = submissions_dir / "12_ambiguous_sender.meta.json"
+    metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+    metadata["received_at"] = "2026-10-16T00:15:00+05:30"
+    meta_path.write_text(json.dumps(metadata), encoding="utf-8")
+    paths = _db_paths(tmp_path)
+
+    results = run_pipeline(sample_dir, **paths)
+    capsys.readouterr()
+    unresolved = results[0].submission
+    assert unresolved.state == State.NEEDS_MATCHING
+    assert unresolved.version is None
+    assert unresolved.is_latest is None
+    assert unresolved.on_time.value is None
+    assert (
+        unresolved.on_time.evidence
+        == "student not matched, extension cannot be checked"
+    )
+
+    resolved = resolve_match(
+        unresolved.submission_id,
+        "S0003",
+        "ta-7",
+        identity_db_path=paths["identity_db_path"],
+        review_db_path=paths["review_db_path"],
+        audit_db_path=paths["audit_db_path"],
+    )
+
+    assert resolved.state == State.READY_TO_ASSESS
+    assert resolved.version == 1
+    assert resolved.is_latest is True
+    assert resolved.on_time.value is False
+    assert resolved.on_time.evidence != (
+        "student not matched, extension cannot be checked"
+    )
+
+
+def test_pipeline_matches_expected_for_all_submissions() -> None:
+    """The pytest assertion runs the grader's exact comparisons without exceptions."""
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "grade_intake.py")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, (
+        f"grade_intake.py exited {completed.returncode}\n"
+        f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
+    )
+    assert "Total: 12/12 submissions passed." in completed.stdout
+    for field_name in (
+        "student_id",
+        "on_time",
+        "version",
+        "is_latest",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "state",
+    ):
+        assert f"| {field_name} |" in completed.stdout
+
+
+def test_corrupt_metadata_is_parked_in_stuck_without_crashing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One malformed metadata file becomes a stuck queue item, not a run failure."""
+    sample_dir = tmp_path / "sample"
+    submissions_dir = sample_dir / "submissions"
+    submissions_dir.mkdir(parents=True)
+    for file_name in ("assignment.json", "class_list.csv", "extensions.json"):
+        shutil.copy2(SAMPLE_DIR / file_name, sample_dir / file_name)
+    (submissions_dir / "broken.txt").write_text("Q1: sample text\n", encoding="utf-8")
+    (submissions_dir / "broken.meta.json").write_text("{", encoding="utf-8")
+    paths = _db_paths(tmp_path)
+
+    results = run_pipeline(sample_dir, **paths)
+    capsys.readouterr()
+
+    assert len(results) == 1
+    assert results[0].submission.state == State.STUCK
+    assert results[0].submission.stuck_from == State.RECEIVED
+    assert results[0].error is not None
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        row = connection.execute(
+            "SELECT kind, reason FROM review_queue"
+        ).fetchone()
+    assert row[0] == "stuck"
+    assert "JSONDecodeError" in row[1]
+
+
+def test_pipeline_modules_never_reference_expected_json() -> None:
+    """Runtime intake, matching, rules, and orchestration avoid grading truth."""
+    module_dir = ROOT / "src" / "submission_desk"
+    for module_name in ("intake.py", "matcher.py", "rules.py", "orchestrator.py"):
+        source = (module_dir / module_name).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        expected_paths = [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and "expected.json" in node.value
+        ]
+        assert expected_paths == []

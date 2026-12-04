@@ -1,0 +1,493 @@
+"""Run intake, matching, and deterministic rules without aborting on one bad item."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from submission_desk import identity_store, review_queue, submission_store
+from submission_desk.intake import ingest, submission_path_for_meta
+from submission_desk.matcher import (
+    Identifiers,
+    MatchResult,
+    assign_versions,
+    match_student,
+)
+from submission_desk.rules import (
+    check_on_time,
+    count_words,
+    detect_questions_answered,
+    within_word_limit,
+)
+from submission_desk.schemas import Assignment, Field, Student, Submission
+from submission_desk.states import State, transition
+
+
+@dataclass
+class PipelineItem:
+    """In-memory result for grading and human-readable workflow tracing."""
+
+    submission: Submission
+    match: MatchResult
+    word_count: int | None
+    within_word_limit: bool | None
+    error: str | None = None
+    filename: str | None = None
+
+
+def _read_assignment(sample_dir: Path) -> Assignment:
+    """Load the assignment instructions used by deterministic rule checks."""
+    return Assignment.model_validate_json(
+        (sample_dir / "assignment.json").read_text(encoding="utf-8")
+    )
+
+
+def _read_class_list(
+    sample_dir: Path, identity_db_path: Path | None
+) -> list[Student]:
+    """Load the roster and keep the identity-side copy up to date."""
+    roster_path = sample_dir / "class_list.csv"
+    with roster_path.open(encoding="utf-8", newline="") as stream:
+        students = [Student.model_validate(row) for row in csv.DictReader(stream)]
+    for student in students:
+        identity_store.upsert_student(student, identity_db_path)
+    return students
+
+
+def _read_extensions(sample_dir: Path) -> dict[str, Field[datetime]]:
+    """Read approved extension dates without inferring extensions from messages."""
+    document = json.loads(
+        (sample_dir / "extensions.json").read_text(encoding="utf-8")
+    )
+    extensions: dict[str, Field[datetime]] = {}
+    for note in document["notes"]:
+        raw_until = note["extension_until"]
+        student_id = note["student_id"]
+        extensions[student_id] = Field[datetime](
+            value=datetime.fromisoformat(raw_until),
+            evidence=(
+                f"TA extension note for {student_id}: extension_until {raw_until}"
+            ),
+            source="extensions.json",
+        )
+    return extensions
+
+
+def _trace_line(
+    submission_id: str,
+    filename: str,
+    step: str,
+    result: str,
+    evidence: str,
+) -> str:
+    """Keep trace records on one line even when metadata contains line breaks."""
+    safe_evidence = " ".join(evidence.split())
+    safe_filename = " ".join(filename.split()).replace("|", "_")
+    return (
+        f"{submission_id[:8]} {safe_filename} | {step} | {result} "
+        f"| evidence: {safe_evidence}"
+    )
+
+
+def _fallback_submission(meta_path: Path) -> tuple[Submission, list[str], str]:
+    """Create a stable unknown-identity record for malformed intake metadata."""
+    try:
+        payload_path = submission_path_for_meta(meta_path)
+    except (FileNotFoundError, ValueError):
+        payload_path = meta_path
+    payload = payload_path.read_bytes() if payload_path.is_file() else b""
+    meta = meta_path.read_bytes() if meta_path.is_file() else b""
+    hashes = [
+        hashlib.sha256(payload).hexdigest(),
+        hashlib.sha256(meta).hexdigest(),
+    ]
+    source_message_id = f"{meta_path.name}:{hashes[1]}"
+    submission_id = submission_store.make_submission_id(
+        "unknown", source_message_id, hashes
+    )
+    submission = Submission(
+        submission_id=submission_id,
+        student_id=Field[str](value=None),
+        received_at=Field[datetime](value=None, source="missing_or_corrupt_meta"),
+        files=[],
+        questions_answered={},
+        version=None,
+        is_latest=None,
+        on_time=Field[bool](value=None),
+        extension_until=None,
+        state=State.RECEIVED,
+        source_message_id=source_message_id,
+    )
+    return submission, hashes, source_message_id
+
+
+def _register_submission(
+    submission: Submission,
+    submission_db_path: Path | None,
+    identity_db_path: Path | None,
+    fallback_hashes: list[str] | None = None,
+    fallback_message_id: str | None = None,
+) -> None:
+    """Upsert the stable intake fingerprint before any downstream processing."""
+    if submission.source is not None and submission.source.value is not None:
+        source = submission.source.value
+        message_id = submission.source_message_id or submission.submission_id
+        hashes = [file_ref.sha256 for file_ref in submission.files]
+    else:
+        source = "unknown"
+        message_id = fallback_message_id or submission.source_message_id
+        if message_id is None:
+            raise ValueError("submission has no stable source message identifier")
+        hashes = fallback_hashes or []
+    stored_id = submission_store.upsert_submission(
+        source, message_id, hashes, submission_db_path
+    )
+    if stored_id != submission.submission_id:
+        raise ValueError("submission ID does not match its intake fingerprint")
+    identity_store.save_workflow_snapshot(submission, identity_db_path)
+
+
+def _stuck_result(
+    submission: Submission,
+    match_result: MatchResult,
+    error: Exception,
+    step: str,
+    identity_db_path: Path | None,
+    review_db_path: Path | None,
+    submission_db_path: Path | None,
+    audit_db_path: Path | None,
+    filename: str,
+    trace_lines: list[str],
+    fallback_hashes: list[str] | None = None,
+    fallback_message_id: str | None = None,
+) -> PipelineItem:
+    """Isolate an item-level failure, persist it as stuck, and queue human review."""
+    reason = f"{type(error).__name__}: {error}"
+    try:
+        _register_submission(
+            submission,
+            submission_db_path,
+            identity_db_path,
+            fallback_hashes,
+            fallback_message_id,
+        )
+        if submission.state != State.STUCK:
+            transition(
+                submission,
+                State.STUCK,
+                actor="system",
+                reason=reason,
+                audit_db_path=audit_db_path,
+            )
+        review_queue.add_item(
+            f"{submission.submission_id}:stuck",
+            "stuck",
+            reason,
+            review_db_path,
+        )
+        identity_store.save_workflow_snapshot(submission, identity_db_path)
+    except Exception as recovery_error:
+        reason = (
+            f"{reason}; stuck handling failed: "
+            f"{type(recovery_error).__name__}: {recovery_error}"
+        )
+    trace_lines.append(
+        _trace_line(
+            submission.submission_id, filename, step, "failed", reason
+        )
+    )
+    trace_lines.append(
+        _trace_line(
+            submission.submission_id,
+            filename,
+            "state",
+            State.STUCK.value,
+            "system review required",
+        )
+    )
+    return PipelineItem(
+        submission=submission,
+        match=match_result,
+        word_count=None,
+        within_word_limit=None,
+        error=reason,
+        filename=filename,
+    )
+
+
+def run_pipeline(
+    sample_dir: Path,
+    *,
+    identity_db_path: Path | None = None,
+    submission_db_path: Path | None = None,
+    review_db_path: Path | None = None,
+    audit_db_path: Path | None = None,
+    trace_path: Path | None = None,
+) -> list[PipelineItem]:
+    """Run each sample item through intake, matching, and deterministic checks."""
+    sample_dir = Path(sample_dir)
+    assignment = _read_assignment(sample_dir)
+    class_list = _read_class_list(sample_dir, identity_db_path)
+    extensions = _read_extensions(sample_dir)
+    identity_store.replace_extension_grants(extensions, identity_db_path)
+    submissions_dir = sample_dir / "submissions"
+    meta_paths = sorted(submissions_dir.glob("*.meta.json"))
+    trace_lines: list[str] = []
+    results: list[PipelineItem] = []
+
+    for meta_path in meta_paths:
+        current_step = "intake"
+        submission: Submission | None = None
+        filename = meta_path.name.removesuffix(".meta.json")
+        fallback_hashes: list[str] | None = None
+        fallback_message_id: str | None = None
+        match_result = MatchResult(
+            status="unknown",
+            candidates=[],
+            method="none",
+            evidence="Matching was not reached.",
+        )
+        try:
+            submission = ingest(meta_path)
+            filename = Path(submission.files[0].path).name
+            submission.assignment_deadline = assignment.deadline
+            _register_submission(
+                submission, submission_db_path, identity_db_path
+            )
+            trace_lines.append(
+                _trace_line(
+                    submission.submission_id,
+                    Path(submission.files[0].path).name,
+                    "intake",
+                    State.RECEIVED.value,
+                    (
+                        f"source={submission.source.value if submission.source else 'unknown'}; "
+                        f"received_at={submission.received_at.evidence or 'unknown'}; "
+                        f"sha256={submission.files[0].sha256}"
+                    ),
+                )
+            )
+
+            current_step = "matcher"
+            identifiers = Identifiers(
+                raw_identifier=submission.raw_identifier,
+                email=submission.email,
+            )
+            match_result = match_student(identifiers, class_list)
+            if match_result.status == "matched":
+                student_id = match_result.matched_student_id
+                if student_id is None:
+                    raise ValueError("matched result has no student_id")
+                submission.student_id = Field[str](
+                    value=student_id,
+                    evidence=match_result.evidence,
+                    source=f"exact_{match_result.method}",
+                )
+                submission.extension_until = extensions.get(student_id)
+                target_state = State.READY_TO_ASSESS
+                state_reason = f"Exact {match_result.method} identity match."
+            else:
+                target_state = State.NEEDS_MATCHING
+                state_reason = match_result.evidence
+                review_queue.add_item(
+                    submission.submission_id,
+                    "match",
+                    match_result.evidence,
+                    review_db_path,
+                )
+            transition(
+                submission,
+                target_state,
+                actor="system",
+                reason=state_reason,
+                audit_db_path=audit_db_path,
+            )
+            _register_submission(
+                submission, submission_db_path, identity_db_path
+            )
+            candidates_evidence = "; ".join(
+                f"{candidate.student_id}={candidate.score:.3f}"
+                for candidate in match_result.candidates
+            )
+            identifier_field = (
+                identifiers.email
+                if match_result.method == "email"
+                else identifiers.raw_identifier
+                or identifiers.email
+            )
+            identifier_value = (
+                identifier_field.value if identifier_field is not None else None
+            )
+            match_evidence = (
+                f"identifier={identifier_value!r}; {match_result.evidence}"
+            )
+            trace_lines.append(
+                _trace_line(
+                    submission.submission_id,
+                    Path(submission.files[0].path).name,
+                    "matcher",
+                    f"{match_result.status} -> {target_state.value}",
+                    f"{match_evidence}; candidates={candidates_evidence or 'none'}",
+                )
+            )
+
+            current_step = "rules"
+            if submission.extracted_text is None:
+                raise ValueError("intake did not produce submission text")
+            received_at = submission.received_at.value
+            if (
+                submission.student_id.value is None
+                and received_at is not None
+                and received_at > assignment.deadline
+            ):
+                submission.on_time = Field[bool](
+                    value=None,
+                    evidence="student not matched, extension cannot be checked",
+                    source="rule_check",
+                )
+            else:
+                submission.on_time = check_on_time(
+                    received_at,
+                    assignment.deadline,
+                    (
+                        submission.extension_until.value
+                        if submission.extension_until is not None
+                        else None
+                    ),
+                )
+            if submission.low_confidence:
+                submission.questions_answered = {
+                    question.question_no: Field[bool](
+                        value=None, source="low_confidence_ocr"
+                    )
+                    for question in assignment.questions
+                }
+            else:
+                submission.questions_answered = detect_questions_answered(
+                    submission.extracted_text, assignment.questions
+                )
+            word_count = count_words(submission.extracted_text)
+            within_limit = within_word_limit(
+                submission.extracted_text, assignment.word_limit
+            )
+            questions_evidence = ", ".join(
+                f"Q{question_no}="
+                f"{field.value if field.value is not None else 'unknown'}"
+                for question_no, field in sorted(
+                    submission.questions_answered.items()
+                )
+            )
+            rules_evidence = (
+                f"{submission.on_time.evidence or 'received_at unknown'}; "
+                f"word_count={word_count}/{assignment.word_limit}; "
+                f"question headings checked={questions_evidence}; "
+                f"low_confidence={submission.low_confidence}"
+            )
+            _register_submission(
+                submission, submission_db_path, identity_db_path
+            )
+            trace_lines.append(
+                _trace_line(
+                    submission.submission_id,
+                    Path(submission.files[0].path).name,
+                    "rules",
+                    (
+                        f"on_time={submission.on_time.value}; "
+                        f"within_word_limit={within_limit}"
+                    ),
+                    rules_evidence,
+                )
+            )
+            results.append(
+                PipelineItem(
+                    submission=submission,
+                    match=match_result,
+                    word_count=word_count,
+                    within_word_limit=within_limit,
+                    filename=Path(submission.files[0].path).name,
+                )
+            )
+        except Exception as error:
+            if submission is None:
+                submission, fallback_hashes, fallback_message_id = (
+                    _fallback_submission(meta_path)
+                )
+                try:
+                    filename = submission_path_for_meta(meta_path).name
+                except (FileNotFoundError, ValueError):
+                    filename = meta_path.name
+                submission.assignment_deadline = assignment.deadline
+            results.append(
+                _stuck_result(
+                    submission,
+                    match_result,
+                    error,
+                    current_step,
+                    identity_db_path,
+                    review_db_path,
+                    submission_db_path,
+                    audit_db_path,
+                    filename,
+                    trace_lines,
+                    fallback_hashes,
+                    fallback_message_id,
+                )
+            )
+
+    all_submissions = {
+        submission.submission_id: submission
+        for submission in identity_store.list_workflow_submissions(identity_db_path)
+    }
+    all_submissions.update(
+        {result.submission.submission_id: result.submission for result in results}
+    )
+    assign_versions(list(all_submissions.values()))
+    for submission in all_submissions.values():
+        identity_store.save_workflow_snapshot(submission, identity_db_path)
+    for result in results:
+        version_evidence = (
+            "student not matched, version unknown"
+            if (
+                result.submission.version is None
+                and result.submission.is_latest is None
+            )
+            else "ordered by received_at for known matched student"
+        )
+        trace_lines.append(
+            _trace_line(
+                result.submission.submission_id,
+                result.filename or "unknown",
+                "version",
+                (
+                    f"version={result.submission.version}; "
+                    f"latest={result.submission.is_latest}"
+                ),
+                version_evidence,
+            )
+        )
+
+    matched_count = sum(
+        result.submission.student_id.value is not None for result in results
+    )
+    needs_matching_count = sum(
+        result.submission.state == State.NEEDS_MATCHING for result in results
+    )
+    stuck_count = sum(
+        result.submission.state == State.STUCK for result in results
+    )
+    trace_lines.append(
+        "ALL - | summary | "
+        f"matched={matched_count}, needs_matching={needs_matching_count}, "
+        f"stuck={stuck_count} | evidence: totals for {len(results)} submissions"
+    )
+
+    output_trace = trace_path or Path.cwd() / "trace.log"
+    output_trace.parent.mkdir(parents=True, exist_ok=True)
+    output_trace.write_text("\n".join(trace_lines) + "\n", encoding="utf-8")
+    for line in trace_lines:
+        print(line)
+    return results

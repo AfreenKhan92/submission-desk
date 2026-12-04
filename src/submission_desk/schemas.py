@@ -96,12 +96,20 @@ class Submission(BaseModel):
     received_at: Field[datetime]
     files: list[FileRef]
     questions_answered: dict[int, Field[bool]]
-    version: int
-    is_latest: bool
+    version: int | None = None
+    is_latest: bool | None = None
     on_time: Field[bool]
-    extension_until: datetime | None
+    extension_until: Field[datetime] | None
+    assignment_deadline: datetime | None = None
     state: State
     stuck_from: State | None = None
+    source: Field[Literal["portal", "email", "whatsapp", "photo"]] | None = None
+    source_message_id: str | None = None
+    raw_identifier: Field[str] | None = None
+    email: Field[str] | None = None
+    extracted_text: str | None = None
+    low_confidence: bool = False
+    ocr_confidence: Field[float] | None = None
 
     @model_validator(mode="after")
     def stuck_origin_matches_state(self) -> Submission:

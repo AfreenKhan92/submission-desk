@@ -5,12 +5,17 @@ from __future__ import annotations
 import csv
 import json
 import random
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = ROOT / "data" / "sample"
 SEED = 20261205
+OCR_CONFIDENCE_THRESHOLD = 0.80
+ASSIGNMENT_DEADLINE = datetime.fromisoformat("2026-10-15T23:59:00+05:30")
+APPROVED_EXTENSION_UNTIL = datetime.fromisoformat("2026-10-17T23:59:00+05:30")
+AMBIGUOUS_CANDIDATE_IDS = ["S0003", "S0004"]
 
 STUDENT_ROWS = [
     ("S0001", "Aarya Sen", "CSE", "22", "045"),
@@ -209,7 +214,7 @@ SUBMISSION_ROWS: list[dict[str, Any]] = [
         "student_id": "S0010",
         "received_at": "2026-10-15T17:45:00+05:30",
         "source": "whatsapp",
-        "header": "WhatsApp sender: Rohan Mehta; attachment sent in course group",
+        "header": "WhatsApp sender: Rohan Mehta <rohan.mehta@example.invalid>; attachment sent in course group",
         "original_filename": "rohan_db_work.txt",
         "case": "Similarity pair B: shared Q2 passage",
         "answers": {
@@ -255,7 +260,7 @@ SUBMISSION_ROWS: list[dict[str, Any]] = [
         "student_id": "S0013",
         "received_at": "2026-10-15T18:50:00+05:30",
         "source": "photo",
-        "header": "WhatsApp sender: Anika Ghosh; photographed handwritten pages",
+        "header": "WhatsApp sender: Anika Ghosh <anika.ghosh@example.invalid>; photographed handwritten pages",
         "original_filename": "anika_handwriting.jpg",
         "case": "Photo of handwriting represented by noisy OCR text",
         "answers": {
@@ -365,22 +370,60 @@ def write_submissions() -> list[dict[str, Any]]:
             submission_path.with_name(submission_path.stem + ".meta.json"),
             metadata,
         )
+        true_student_id = row["student_id"]
+        expected_student_after_matcher = (
+            None if row["file"] == "12_ambiguous_sender.txt" else true_student_id
+        )
+        received_at = datetime.fromisoformat(row["received_at"])
+        extension_until = (
+            APPROVED_EXTENSION_UNTIL if true_student_id == "S0007" else None
+        )
+        if (
+            expected_student_after_matcher is None
+            and received_at > ASSIGNMENT_DEADLINE
+        ):
+            expected_on_time = None
+        else:
+            expected_on_time = received_at <= (
+                extension_until or ASSIGNMENT_DEADLINE
+            )
+        low_confidence = row.get("ocr_confidence", 1.0) < OCR_CONFIDENCE_THRESHOLD
         expected.append(
             {
                 "file": row["file"],
-                "student_id": row["student_id"],
-                "on_time": row["student_id"] == "S0007"
-                or row["received_at"] <= "2026-10-15T23:59:00+05:30",
-                "version": 1 if row["file"] == "04_aarya_final.txt" else (
-                    2 if row["file"] == "05_aarya_final_v2.txt" else 1
+                "true_student_id": true_student_id,
+                "expected_student_after_matcher": expected_student_after_matcher,
+                "expected_candidate_student_ids": (
+                    AMBIGUOUS_CANDIDATE_IDS
+                    if row["file"] == "12_ambiguous_sender.txt"
+                    else []
                 ),
-                "is_latest": row["file"] != "04_aarya_final.txt",
+                "on_time": expected_on_time,
+                "version": (
+                    None
+                    if expected_student_after_matcher is None
+                    else (
+                        1
+                        if row["file"] == "04_aarya_final.txt"
+                        else 2
+                        if row["file"] == "05_aarya_final_v2.txt"
+                        else 1
+                    )
+                ),
+                "is_latest": (
+                    None
+                    if expected_student_after_matcher is None
+                    else row["file"] != "04_aarya_final.txt"
+                ),
                 "questions_answered": {
-                    str(number): number in row["answers"] for number in range(1, 5)
+                    str(number): (
+                        None if low_confidence else number in row["answers"]
+                    )
+                    for number in range(1, 5)
                 },
                 "expected_state": (
                     "needs_matching"
-                    if row["student_id"] == "S0003"
+                    if expected_student_after_matcher is None
                     else "ready_to_assess"
                 ),
                 "case": row["case"],

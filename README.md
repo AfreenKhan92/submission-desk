@@ -29,6 +29,17 @@ The deterministic course fixtures are in `data/sample/`. Regenerate them with:
 python scripts/make_sample_data.py
 ```
 
+Run the plain-code intake, matching, and rule-check demo with:
+
+```powershell
+python scripts/grade_intake.py
+```
+
+The run writes its human-readable step trace to `trace.log`.
+The grader prints expected and actual values for every compared field.
+`expected.json` distinguishes the true student from the result expected after
+matching; an unresolved submission keeps its post-matcher student ID unknown.
+
 ## Local structured LLM client
 
 The thin Ollama client uses `SD_MODEL` when set, otherwise `llama3.2:3b`.

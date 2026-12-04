@@ -1,7 +1,7 @@
 {
   "source": "photo",
   "received_at": "2026-10-15T18:50:00+05:30",
-  "raw_sender_or_email_header": "WhatsApp sender: Anika Ghosh; photographed handwritten pages",
+  "raw_sender_or_email_header": "WhatsApp sender: Anika Ghosh <anika.ghosh@example.invalid>; photographed handwritten pages",
   "original_filename": "anika_handwriting.jpg",
   "ocr_confidence": 0.78
 }

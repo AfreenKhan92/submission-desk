@@ -1,6 +1,6 @@
 {
   "source": "whatsapp",
   "received_at": "2026-10-15T17:45:00+05:30",
-  "raw_sender_or_email_header": "WhatsApp sender: Rohan Mehta; attachment sent in course group",
+  "raw_sender_or_email_header": "WhatsApp sender: Rohan Mehta <rohan.mehta@example.invalid>; attachment sent in course group",
   "original_filename": "rohan_db_work.txt"
 }

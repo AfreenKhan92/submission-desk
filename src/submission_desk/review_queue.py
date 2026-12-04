@@ -44,6 +44,7 @@ def add_item(
             """
             INSERT INTO review_queue (item_id, kind, reason, created_at)
             VALUES (?, ?, ?, ?)
+            ON CONFLICT(item_id) DO NOTHING
             """,
             (item_id, kind, reason, datetime.now(timezone.utc).isoformat()),
         )
@@ -64,3 +65,18 @@ def resolve_item(
         )
         if cursor.rowcount != 1:
             raise ValueError(f"unresolved review item not found: {item_id}")
+
+
+def require_pending_match(item_id: str, db_path: Path | None = None) -> None:
+    """Ensure a human resolution applies to an existing unresolved match item."""
+    with closing(_connect(db_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT kind, resolved_at
+            FROM review_queue
+            WHERE item_id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+    if row is None or row[0] != "match" or row[1] is not None:
+        raise ValueError(f"unresolved match item not found: {item_id}")

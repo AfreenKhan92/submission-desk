@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from submission_desk import audit_log
@@ -39,7 +40,11 @@ TRANSITIONS: dict[State, frozenset[State]] = {
 
 
 def transition(
-    submission: Submission, new_state: State, actor: str, reason: str
+    submission: Submission,
+    new_state: State,
+    actor: str,
+    reason: str,
+    audit_db_path: Path | None = None,
 ) -> None:
     """Audit valid workflow moves and restrict stuck recovery to a human."""
     current_state = submission.state
@@ -68,6 +73,7 @@ def transition(
         from_state=current_state.value,
         to_state=new_state.value,
         reason=reason,
+        db_path=audit_db_path,
     )
     if new_state == State.STUCK:
         submission.stuck_from = current_state

@@ -2,7 +2,9 @@
   "submissions": [
     {
       "file": "01_regular_portal.txt",
-      "student_id": "S0005",
+      "true_student_id": "S0005",
+      "expected_student_after_matcher": "S0005",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -17,7 +19,9 @@
     },
     {
       "file": "02_late_portal.txt",
-      "student_id": "S0006",
+      "true_student_id": "S0006",
+      "expected_student_after_matcher": "S0006",
+      "expected_candidate_student_ids": [],
       "on_time": false,
       "version": 1,
       "is_latest": true,
@@ -32,7 +36,9 @@
     },
     {
       "file": "03_extension_portal.txt",
-      "student_id": "S0007",
+      "true_student_id": "S0007",
+      "expected_student_after_matcher": "S0007",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -47,7 +53,9 @@
     },
     {
       "file": "04_aarya_final.txt",
-      "student_id": "S0001",
+      "true_student_id": "S0001",
+      "expected_student_after_matcher": "S0001",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": false,
@@ -62,7 +70,9 @@
     },
     {
       "file": "05_aarya_final_v2.txt",
-      "student_id": "S0001",
+      "true_student_id": "S0001",
+      "expected_student_after_matcher": "S0001",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 2,
       "is_latest": true,
@@ -77,7 +87,9 @@
     },
     {
       "file": "06_skip_q3.txt",
-      "student_id": "S0008",
+      "true_student_id": "S0008",
+      "expected_student_after_matcher": "S0008",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -92,7 +104,9 @@
     },
     {
       "file": "07_similarity_a.txt",
-      "student_id": "S0009",
+      "true_student_id": "S0009",
+      "expected_student_after_matcher": "S0009",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -107,7 +121,9 @@
     },
     {
       "file": "08_similarity_b.txt",
-      "student_id": "S0010",
+      "true_student_id": "S0010",
+      "expected_student_after_matcher": "S0010",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -122,7 +138,9 @@
     },
     {
       "file": "09_email_only.txt",
-      "student_id": "S0011",
+      "true_student_id": "S0011",
+      "expected_student_after_matcher": "S0011",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -137,7 +155,9 @@
     },
     {
       "file": "10_name_in_answer.txt",
-      "student_id": "S0012",
+      "true_student_id": "S0012",
+      "expected_student_after_matcher": "S0012",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
@@ -152,25 +172,32 @@
     },
     {
       "file": "11_photo_ocr.txt",
-      "student_id": "S0013",
+      "true_student_id": "S0013",
+      "expected_student_after_matcher": "S0013",
+      "expected_candidate_student_ids": [],
       "on_time": true,
       "version": 1,
       "is_latest": true,
       "questions_answered": {
-        "1": true,
-        "2": true,
-        "3": true,
-        "4": true
+        "1": null,
+        "2": null,
+        "3": null,
+        "4": null
       },
       "expected_state": "ready_to_assess",
       "case": "Photo of handwriting represented by noisy OCR text"
     },
     {
       "file": "12_ambiguous_sender.txt",
-      "student_id": "S0003",
+      "true_student_id": "S0003",
+      "expected_student_after_matcher": null,
+      "expected_candidate_student_ids": [
+        "S0003",
+        "S0004"
+      ],
       "on_time": true,
-      "version": 1,
-      "is_latest": true,
+      "version": null,
+      "is_latest": null,
       "questions_answered": {
         "1": true,
         "2": true,
