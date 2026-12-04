@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ DB_PATH = Path(__file__).resolve().parents[2] / "data" / "identity.sqlite3"
 
 def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     """Open the identity database, creating its parent directory when needed."""
-    path = db_path or DB_PATH
+    path = db_path or Path(os.environ.get("IDENTITY_DB_PATH", str(DB_PATH)))
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.execute("PRAGMA foreign_keys = ON")
@@ -56,6 +57,15 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
             extension_until TEXT NOT NULL,
             evidence TEXT NOT NULL,
             source TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS blind_export_map (
+            submission_id TEXT PRIMARY KEY,
+            token TEXT NOT NULL UNIQUE,
+            student_id TEXT NOT NULL REFERENCES students(student_id)
         )
         """
     )
@@ -117,12 +127,16 @@ def student_for_token(token: str, db_path: Path | None = None) -> Student | None
     with closing(_connect(db_path)) as connection, connection:
         row = connection.execute(
             """
-            SELECT s.student_id, s.name, s.gender, s.roll, s.email
-            FROM students AS s
-            JOIN token_map AS m ON m.student_id = s.student_id
-            WHERE m.token = ?
+            SELECT student_id, name, gender, roll, email
+            FROM students
+            WHERE student_id = (
+                SELECT student_id FROM token_map WHERE token = ?
+                UNION ALL
+                SELECT student_id FROM blind_export_map WHERE token = ?
+                LIMIT 1
+            )
             """,
-            (token,),
+            (token, token),
         ).fetchone()
     if row is None:
         return None
@@ -203,6 +217,49 @@ def get_extension_grant(
         evidence=row[1],
         source=row[2],
     )
+
+
+def blind_export_token(
+    submission_id: str, db_path: Path | None = None
+) -> str | None:
+    """Look up an existing submission token only in the identity database."""
+    with closing(_connect(db_path)) as connection:
+        row = connection.execute(
+            "SELECT token FROM blind_export_map WHERE submission_id = ?",
+            (submission_id,),
+        ).fetchone()
+    return str(row[0]) if row is not None else None
+
+
+def save_blind_export_mapping(
+    submission_id: str,
+    token: str,
+    student_id: str,
+    db_path: Path | None = None,
+) -> str:
+    """Persist the token-to-student link on the identity side and reuse it."""
+    with closing(_connect(db_path)) as connection, connection:
+        existing = connection.execute(
+            """
+            SELECT token, student_id
+            FROM blind_export_map
+            WHERE submission_id = ?
+            """,
+            (submission_id,),
+        ).fetchone()
+        if existing is not None:
+            if existing[1] != student_id:
+                raise ValueError("submission is already mapped to a different student")
+            return str(existing[0])
+
+        connection.execute(
+            """
+            INSERT INTO blind_export_map (submission_id, token, student_id)
+            VALUES (?, ?, ?)
+            """,
+            (submission_id, token, student_id),
+        )
+    return token
 
 
 def record_match_resolution(
@@ -318,6 +375,12 @@ def token_for_student(student_id: str, db_path: Path | None = None) -> str | Non
     """Find a student's anonymous token in the identity database."""
     with closing(_connect(db_path)) as connection, connection:
         row = connection.execute(
-            "SELECT token FROM token_map WHERE student_id = ?", (student_id,)
+            """
+            SELECT token FROM token_map WHERE student_id = ?
+            UNION ALL
+            SELECT token FROM blind_export_map WHERE student_id = ?
+            LIMIT 1
+            """,
+            (student_id, student_id),
         ).fetchone()
     return str(row[0]) if row else None

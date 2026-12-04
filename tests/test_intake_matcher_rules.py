@@ -101,6 +101,7 @@ def _db_paths(tmp_path: Path) -> dict[str, Path]:
     return {
         "identity_db_path": tmp_path / "identity.sqlite3",
         "submission_db_path": tmp_path / "submissions.sqlite3",
+        "assessment_db_path": tmp_path / "assessment.sqlite3",
         "review_db_path": tmp_path / "review.sqlite3",
         "audit_db_path": tmp_path / "audit.sqlite3",
         "trace_path": tmp_path / "trace.log",

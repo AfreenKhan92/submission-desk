@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-ReviewKind = Literal["match", "help_question", "stuck"]
+ReviewKind = Literal["match", "help_question", "stuck", "scrub_check"]
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "review_queue.sqlite3"
 
 
@@ -17,18 +17,34 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     path = db_path or DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
-    connection.execute(
-        """
+    create_table_sql = """
         CREATE TABLE IF NOT EXISTS review_queue (
             item_id TEXT PRIMARY KEY,
-            kind TEXT NOT NULL CHECK (kind IN ('match', 'help_question', 'stuck')),
+            kind TEXT NOT NULL CHECK (
+                kind IN ('match', 'help_question', 'stuck', 'scrub_check')
+            ),
             reason TEXT NOT NULL,
             created_at TEXT NOT NULL,
             resolved_by TEXT,
             resolved_at TEXT
         )
-        """
-    )
+    """
+    connection.execute(create_table_sql)
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_queue'"
+    ).fetchone()
+    if row is not None and "scrub_check" not in row[0]:
+        connection.execute("ALTER TABLE review_queue RENAME TO review_queue_legacy")
+        connection.execute(create_table_sql.replace("IF NOT EXISTS ", ""))
+        connection.execute(
+            """
+            INSERT INTO review_queue
+                (item_id, kind, reason, created_at, resolved_by, resolved_at)
+            SELECT item_id, kind, reason, created_at, resolved_by, resolved_at
+            FROM review_queue_legacy
+            """
+        )
+        connection.execute("DROP TABLE review_queue_legacy")
     return connection
 
 

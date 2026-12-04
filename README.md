@@ -39,6 +39,21 @@ The run writes its human-readable step trace to `trace.log`.
 The grader prints expected and actual values for every compared field.
 `expected.json` distinguishes the true student from the result expected after
 matching; an unresolved submission keeps its post-matcher student ID unknown.
+The trace log and TA review queue contain identity-linked information and must
+never be readable by the Assessor.
+
+Run the isolated blind-export and identity-leak checks with:
+
+```powershell
+python scripts/grade_blind.py
+```
+
+## Limits
+
+Deterministic scrubbing cannot guarantee anonymity. Writing style, gendered
+language, handwriting/OCR patterns, and unusual names or personal references
+may still identify a student; flagged answers require TA review before
+assessment.
 
 ## Local structured LLM client
 

@@ -125,6 +125,7 @@ def _run_grade(
             sample_dir,
             identity_db_path=database_dir / "identity.sqlite3",
             submission_db_path=database_dir / "submissions.sqlite3",
+            assessment_db_path=database_dir / "assessment.sqlite3",
             review_db_path=database_dir / "review.sqlite3",
             audit_db_path=database_dir / "audit.sqlite3",
             trace_path=trace_path,

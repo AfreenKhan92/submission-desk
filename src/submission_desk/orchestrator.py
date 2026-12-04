@@ -9,7 +9,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from submission_desk import identity_store, review_queue, submission_store
+from submission_desk import (
+    assessment_store,
+    identity_store,
+    review_queue,
+    submission_store,
+)
+from submission_desk.blind_export import (
+    export_to_blind_store,
+    split_answer_text,
+)
 from submission_desk.intake import ingest, submission_path_for_meta
 from submission_desk.matcher import (
     Identifiers,
@@ -224,6 +233,7 @@ def run_pipeline(
     *,
     identity_db_path: Path | None = None,
     submission_db_path: Path | None = None,
+    assessment_db_path: Path | None = None,
     review_db_path: Path | None = None,
     audit_db_path: Path | None = None,
     trace_path: Path | None = None,
@@ -448,7 +458,11 @@ def run_pipeline(
     assign_versions(list(all_submissions.values()))
     for submission in all_submissions.values():
         identity_store.save_workflow_snapshot(submission, identity_db_path)
-    for result in results:
+    course_materials = [assignment.model_dump_json()]
+    course_notes_path = sample_dir / "course_notes.md"
+    if course_notes_path.is_file():
+        course_materials.append(course_notes_path.read_text(encoding="utf-8"))
+    for result_index, result in enumerate(results):
         version_evidence = (
             "student not matched, version unknown"
             if (
@@ -467,6 +481,87 @@ def run_pipeline(
                     f"latest={result.submission.is_latest}"
                 ),
                 version_evidence,
+            )
+        )
+        submission = result.submission
+        if (
+            submission.student_id.value is not None
+            and submission.is_latest is False
+        ):
+            try:
+                token = identity_store.blind_export_token(
+                    submission.submission_id, identity_db_path
+                )
+                if token is not None:
+                    assessment_store.delete_token(token, assessment_db_path)
+            except Exception as error:
+                results[result_index] = _stuck_result(
+                    submission,
+                    result.match,
+                    error,
+                    "blind_export_cleanup",
+                    identity_db_path,
+                    review_db_path,
+                    submission_db_path,
+                    audit_db_path,
+                    result.filename or "unknown",
+                    trace_lines,
+                )
+            continue
+        if (
+            submission.state != State.READY_TO_ASSESS
+            or submission.student_id.value is None
+            or submission.is_latest is not True
+        ):
+            continue
+        current_student = next(
+            (
+                student
+                for student in class_list
+                if student.student_id == submission.student_id.value
+            ),
+            None,
+        )
+        try:
+            if current_student is None:
+                raise ValueError("matched student is missing from the class list")
+            if submission.extracted_text is None:
+                raise ValueError("submission has no extracted text to export")
+            export_result = export_to_blind_store(
+                submission,
+                current_student,
+                class_list,
+                split_answer_text(submission.extracted_text),
+                identity_db_path=identity_db_path,
+                assessment_db_path=assessment_db_path,
+                review_db_path=review_db_path,
+                course_materials=course_materials,
+            )
+        except Exception as error:
+            results[result_index] = _stuck_result(
+                submission,
+                result.match,
+                error,
+                "blind_export",
+                identity_db_path,
+                review_db_path,
+                submission_db_path,
+                audit_db_path,
+                result.filename or "unknown",
+                trace_lines,
+            )
+            continue
+        redaction_summary = ", ".join(
+            f"{kind}={count}"
+            for kind, count in export_result.redaction_counts.items()
+        ) or "none"
+        trace_lines.append(
+            _trace_line(
+                submission.submission_id,
+                result.filename or "unknown",
+                "blind_export",
+                export_result.token[:6],
+                f"redactions={redaction_summary}; flags={len(export_result.flags)}",
             )
         )
 
