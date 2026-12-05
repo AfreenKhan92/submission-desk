@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import textwrap
 
 HEADING_PATTERN = re.compile(
     r"^[\s#=\-*_]*"
@@ -27,8 +28,8 @@ def split_answer_text(text: str) -> dict[int, str]:
                 match.group("answer").strip()
             )
         elif current_question is not None:
-            sections[current_question].append(line.strip())
+            sections[current_question].append(line.rstrip())
     return {
-        question_no: "\n".join(lines).strip()
+        question_no: textwrap.dedent("\n".join(lines)).strip()
         for question_no, lines in sections.items()
     }

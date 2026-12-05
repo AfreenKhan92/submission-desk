@@ -72,7 +72,10 @@ def export_to_blind_store(
 
     token = _token_for_submission(submission, student, identity_db_path)
     terms: RedactionTerms = build_redaction_terms(
-        student, class_list, course_materials
+        student,
+        class_list,
+        course_materials,
+        code_texts=split_answers.values(),
     )
     answers: list[tuple[BlindAnswer, bool]] = []
     redaction_counts: Counter[str] = Counter()

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import ast
+import builtins
 import hashlib
+import keyword
 import re
+import textwrap
 from dataclasses import dataclass
 from typing import Iterable, Literal
 
@@ -39,6 +43,19 @@ DEFAULT_COURSE_TERMS = frozenset(
         "transaction",
         "tuple",
     }
+)
+PYTHON_ALLOWLIST = frozenset(
+    name.casefold()
+    for name in (*keyword.kwlist, *dir(builtins), "True", "False", "None")
+)
+CODE_KEYWORD_LINE_PATTERN = re.compile(
+    r"^(?:def|class|if|elif|else|for|while|return|import|from|try|except|"
+    r"finally|with|assert|raise|yield|pass|break|continue|async)\b"
+)
+CODE_ASSIGN_PATTERN = re.compile(r"[A-Za-z_]\w*\s*(?:[+\-*/]?=|==|!=|<=|>=)")
+CODE_ATTR_PATTERN = re.compile(r"[A-Za-z_]\w*\.[A-Za-z_]\w*")
+CODE_CALL_PATTERN = re.compile(
+    r"(?<![A-Za-z_])[A-Za-z_][A-Za-z0-9_]+\([^)]*\)"
 )
 
 WORD_PATTERN = re.compile(r"[A-Za-z][A-Za-z'-]*")
@@ -181,10 +198,69 @@ def _roll_variants(raw_roll: str) -> set[str]:
     return variants
 
 
+def extract_code_identifiers(text: str) -> frozenset[str]:
+    """Extract Python identifier names from valid code via ast without executing it."""
+    try:
+        tree = ast.parse(textwrap.dedent(text))
+    except SyntaxError:
+        return frozenset()
+    identifiers: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            identifiers.add(node.id.casefold())
+        elif isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
+            identifiers.add(node.name.casefold())
+        elif isinstance(node, ast.arg):
+            identifiers.add(node.arg.casefold())
+        elif isinstance(node, ast.Attribute):
+            identifiers.add(node.attr.casefold())
+        elif isinstance(node, ast.alias):
+            identifiers.add((node.asname or node.name.split(".")[0]).casefold())
+    return frozenset(identifiers)
+
+
+def _is_code_line(line: str) -> bool:
+    """Heuristically identify Python code lines (never treating comments as code)."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return False
+    return bool(
+        CODE_KEYWORD_LINE_PATTERN.match(stripped)
+        or CODE_ASSIGN_PATTERN.search(stripped)
+        or CODE_ATTR_PATTERN.search(stripped)
+        or CODE_CALL_PATTERN.search(stripped)
+        or stripped.startswith(("@", "{", "}", "[", "]"))
+    )
+
+
+def _code_line_spans(text: str) -> list[tuple[int, int]]:
+    """Return character ranges (start, end) of code lines, excluding inline comments."""
+    spans: list[tuple[int, int]] = []
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        if _is_code_line(line):
+            comment_idx = line.find("#")
+            end_in_line = comment_idx if comment_idx != -1 else len(line)
+            spans.append((offset, offset + end_in_line))
+        offset += len(line)
+    return spans
+
+
+def _in_spans(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    """Return whether [start, end) falls completely within any code span."""
+    return any(
+        span_start <= start and end <= span_end
+        for span_start, span_end in spans
+    )
+
+
 def build_redaction_terms(
     student: Student,
     class_list: Iterable[Student],
     course_materials: Iterable[str] = (),
+    code_texts: Iterable[str] = (),
 ) -> RedactionTerms:
     """Gather the student's and classmates' identity strings before assessment."""
     students = [student, *class_list]
@@ -202,11 +278,13 @@ def build_redaction_terms(
         if roster_student.email.strip():
             emails.add(roster_student.email.strip())
 
-    allowlist = set(DEFAULT_COURSE_TERMS)
+    allowlist = set(DEFAULT_COURSE_TERMS) | PYTHON_ALLOWLIST
     for material in course_materials:
         allowlist.update(
             token.casefold() for token in WORD_PATTERN.findall(material)
         )
+    for code_text in code_texts:
+        allowlist.update(extract_code_identifiers(code_text))
     return RedactionTerms(
         names=tuple(sorted(names, key=lambda value: (-len(value), value.casefold()))),
         rolls=tuple(sorted(rolls, key=lambda value: (-len(value), value.casefold()))),
@@ -316,12 +394,17 @@ def scrub(text: str, terms: RedactionTerms) -> ScrubResult:
                 )
             )
 
+    effective_allowlist = terms.allowlist | extract_code_identifiers(text)
+    code_spans = _code_line_spans(text)
+
     for match in CAPITALIZED_SEQUENCE_PATTERN.finditer(text):
+        if _in_spans(match.start(), match.end(), code_spans):
+            continue
         words = list(WORD_PATTERN.finditer(text, match.start(), match.end()))
         uncertain_words = [
             word
             for word in words
-            if word.group(0).casefold() not in terms.allowlist
+            if word.group(0).casefold() not in effective_allowlist
             and word.group(0).casefold() not in known_name_parts
         ]
         for word in uncertain_words:
@@ -337,9 +420,11 @@ def scrub(text: str, terms: RedactionTerms) -> ScrubResult:
                 )
             )
     for match in CAPITALIZED_WORD_PATTERN.finditer(text):
+        if _in_spans(match.start(), match.end(), code_spans):
+            continue
         word = match.group(0).casefold()
         if (
-            word in terms.allowlist
+            word in effective_allowlist
             or word in known_name_parts
             or word in SAFE_CAPITALIZED_WORDS
         ):

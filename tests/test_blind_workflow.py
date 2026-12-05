@@ -426,3 +426,33 @@ def test_unknown_single_capitalized_name_is_flagged() -> None:
 
     assert "Zorina" not in result.text
     assert result.flags == ["possible name, TA to check"]
+
+
+def test_scrubber_allows_python_keywords_ast_identifiers_and_redacts_comments() -> None:
+    """Code identifiers, Node, True, False, None are not flagged; roster names in comments are redacted."""
+    roster = _class_list()
+    classmate_name = roster[11].name
+    terms = build_redaction_terms(roster[0], roster)
+    code = (
+        "class Node:\n"
+        "    def __init__(self, value, next=None):\n"
+        "        self.value = value\n"
+        "        self.next = next\n\n"
+        "def is_ready(flag=True):\n"
+        f"    # helper written after talking to {classmate_name}\n"
+        "    helper = CustomQueue()\n"
+        "    if flag is False:\n"
+        "        return None\n"
+        "    return helper\n"
+    )
+    result = scrub(code, terms)
+
+    assert classmate_name not in result.text
+    assert "[NAME]" in result.text
+    assert "Node" in result.text
+    assert "True" in result.text
+    assert "False" in result.text
+    assert "None" in result.text
+    assert "CustomQueue" in result.text
+    assert result.flags == []
+    assert any(redaction.kind == "name" for redaction in result.redactions)
