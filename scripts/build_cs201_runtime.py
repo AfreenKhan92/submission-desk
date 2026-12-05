@@ -125,6 +125,45 @@ def parse_extension_grants(messages: Path) -> list[dict]:
     return grants
 
 
+def parse_messages(messages_dir: Path) -> list[dict]:
+    """Serialize M1-M5 into structured runtime messages for triage."""
+    entries: list[dict] = []
+    for path in sorted(messages_dir.glob("M*.txt")):
+        text = read_text(path)
+        message_id = path.stem.split("_")[0]
+        if text.startswith("From:"):
+            header = parse_email_header(text)
+            subject_match = re.search(r"^Subject:\s*(.+)$", text, re.M)
+            parts = text.split("\n\n", 1)
+            body = parts[1].strip() if len(parts) == 2 else text
+            entries.append(
+                {
+                    "message_id": message_id,
+                    "filename": path.name,
+                    "channel": "email",
+                    "sender": header["from"],
+                    "sender_email": header["email"],
+                    "received_at": iso_ist(header["date"]),
+                    "subject": subject_match[1].strip() if subject_match else "",
+                    "body": body,
+                }
+            )
+        else:
+            entries.append(
+                {
+                    "message_id": message_id,
+                    "filename": path.name,
+                    "channel": "whatsapp",
+                    "sender": "WhatsApp group",
+                    "sender_email": None,
+                    "received_at": None,
+                    "subject": "",
+                    "body": text,
+                }
+            )
+    return entries
+
+
 # --------------------------------------------------------------------- build
 def build(pack: Path, out: Path) -> None:
     if out.exists():
@@ -155,6 +194,13 @@ def build(pack: Path, out: Path) -> None:
     # extensions (human-written messages, authorised sender only)
     grants = parse_extension_grants(pack / "messages")
     (out / "extensions.json").write_text(json.dumps({"notes": grants}, indent=2) + "\n", encoding="utf-8")
+
+    # messages for LLM triage (M1-M5)
+    messages = parse_messages(pack / "messages")
+    (out / "messages.json").write_text(
+        json.dumps({"messages": messages}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
     # course material (vocabulary allowlist for the scrubber; help agent numbers it later)
     (out / "course_notes.md").write_text(

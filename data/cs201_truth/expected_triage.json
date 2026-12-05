@@ -1,0 +1,42 @@
+{
+  "status": "draft, owner to confirm",
+  "notes": "Hand-read ground truth for data/cs201/messages/M1-M5.",
+  "messages": [
+    {
+      "message_id": "M1",
+      "category": "extension_request",
+      "student_name_as_written": "Priya Mondal",
+      "grants_extension": false,
+      "note": "Priya requests 2 more days from a personal Gmail; a request grants nothing."
+    },
+    {
+      "message_id": "M2",
+      "category": "extension_grant",
+      "student_name_as_written": "Priya Mondal",
+      "until_iso": "2026-11-30T23:59:00+05:30",
+      "grants_extension": true,
+      "note": "TA Ritam Bose grants CSE/22/021 extension until Monday 30 Nov, 23:59 IST."
+    },
+    {
+      "message_id": "M3",
+      "category": "submission",
+      "student_name_as_written": "Rahul",
+      "grants_extension": false,
+      "note": "Rahul emails his assignment claiming portal Error 500."
+    },
+    {
+      "message_id": "M4",
+      "category": "extension_request",
+      "student_name_as_written": "Kunal Ghosh",
+      "grants_extension": false,
+      "note": "Kunal asks not to cut marks for late submission due to fever; request only."
+    },
+    {
+      "message_id": "M5",
+      "category": "chatter",
+      "student_name_as_written": null,
+      "grants_extension": false,
+      "note": "WhatsApp group export containing mixed chatter, questions, and a Drive link."
+    }
+  ]
+}
