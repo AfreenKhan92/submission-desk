@@ -47,6 +47,7 @@ class Identifiers(BaseModel):
 
     raw_identifier: Field[str] | None = None
     email: Field[str] | None = None
+    header_roll: Field[str] | None = None
 
 
 class MatchCandidate(BaseModel):
@@ -101,37 +102,67 @@ def _name_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", value.lower())
 
 
+def _roll_matches(
+    roll_value: str | None, class_list: Sequence[Student]
+) -> list[Student]:
+    """Return roster students whose normalized roll matches the supplied value."""
+    normalized_roll = normalize_roll(roll_value) if roll_value else None
+    if normalized_roll is None:
+        return []
+    return [
+        student
+        for student in class_list
+        if normalize_roll(student.roll) == normalized_roll
+    ]
+
+
+def _name_candidates(
+    raw_value: str | None, class_list: Sequence[Student]
+) -> list[MatchCandidate]:
+    """Rank roster candidates by punctuation-insensitive name similarity."""
+    if not raw_value or "@" in raw_value:
+        return []
+    key = _name_key(raw_value)
+    if not key:
+        return []
+    ranked = sorted(
+        (
+            MatchCandidate(
+                student_id=student.student_id,
+                score=SequenceMatcher(
+                    None, key, _name_key(student.name)
+                ).ratio(),
+                evidence=(
+                    f"name candidate similarity for {raw_value!r} "
+                    f"against {student.name!r}"
+                ),
+            )
+            for student in class_list
+        ),
+        key=lambda candidate: (-candidate.score, candidate.student_id),
+    )
+    return [
+        candidate for candidate in ranked if candidate.score >= NAME_THRESHOLD
+    ]
+
+
 def match_student(
     identifiers: Identifiers, class_list: Sequence[Student]
 ) -> MatchResult:
-    """Resolve unique exact roll/email matches; names can only suggest candidates."""
+    """Resolve verified exact matches; self-declared hints produce candidates only."""
     raw_value = (
         identifiers.raw_identifier.value
         if identifiers.raw_identifier is not None
         else None
     )
     email_value = identifiers.email.value if identifiers.email is not None else None
+    header_roll_value = (
+        identifiers.header_roll.value
+        if identifiers.header_roll is not None
+        else None
+    )
 
-    normalized_roll = normalize_roll(raw_value) if raw_value else None
-    if normalized_roll is not None:
-        roll_matches = [
-            student
-            for student in class_list
-            if normalize_roll(student.roll) == normalized_roll
-        ]
-        if roll_matches:
-            candidates = [
-                MatchCandidate(
-                    student_id=student.student_id,
-                    score=1.0,
-                    evidence=(
-                        f"normalized roll {normalized_roll} matches roster roll "
-                        f"{student.roll}"
-                    ),
-                )
-                for student in roll_matches
-            ]
-            return _exact_result(candidates, "roll")
+    header_roll_matches = _roll_matches(header_roll_value, class_list)
 
     if email_value:
         normalized_email = email_value.strip().casefold()
@@ -141,7 +172,7 @@ def match_student(
             if student.email.strip().casefold() == normalized_email
         ]
         if email_matches:
-            candidates = [
+            email_candidates = [
                 MatchCandidate(
                     student_id=student.student_id,
                     score=1.0,
@@ -149,41 +180,92 @@ def match_student(
                 )
                 for student in email_matches
             ]
-            return _exact_result(candidates, "email")
-
-    if raw_value and "@" not in raw_value:
-        key = _name_key(raw_value)
-        if key:
-            ranked = sorted(
-                (
+            email_ids = {student.student_id for student in email_matches}
+            conflicting_roll = [
+                student
+                for student in header_roll_matches
+                if student.student_id not in email_ids
+            ]
+            if conflicting_roll:
+                conflict_candidates = [
                     MatchCandidate(
                         student_id=student.student_id,
-                        score=SequenceMatcher(
-                            None, key, _name_key(student.name)
-                        ).ratio(),
+                        score=1.0,
                         evidence=(
-                            f"name candidate similarity for {raw_value!r} "
-                            f"against {student.name!r}"
+                            f"self-declared header roll {header_roll_value} matches "
+                            f"roster roll {student.roll} (conflicts with email)"
                         ),
                     )
-                    for student in class_list
-                ),
-                key=lambda candidate: (-candidate.score, candidate.student_id),
-            )
-            candidates = [
-                candidate
-                for candidate in ranked
-                if candidate.score >= NAME_THRESHOLD
-            ]
-            if candidates:
+                    for student in conflicting_roll
+                ]
+                conflict_ids = ", ".join(s.student_id for s in conflicting_roll)
+                email_id_list = ", ".join(s.student_id for s in email_matches)
                 return MatchResult(
                     status="ambiguous",
-                    candidates=candidates,
-                    method="name_similarity",
+                    candidates=[*email_candidates, *conflict_candidates],
+                    method="email",
                     evidence=(
-                        "Name similarity is candidate-only and requires human review."
+                        f"Verified email {normalized_email} ({email_id_list}) and "
+                        f"self-declared header roll {header_roll_value} "
+                        f"({conflict_ids}) conflict."
                     ),
                 )
+            return _exact_result(email_candidates, "email")
+
+    raw_roll_matches = _roll_matches(raw_value, class_list)
+    if raw_roll_matches:
+        normalized_roll = normalize_roll(raw_value or "")
+        candidates = [
+            MatchCandidate(
+                student_id=student.student_id,
+                score=1.0,
+                evidence=(
+                    f"normalized roll {normalized_roll} matches roster roll "
+                    f"{student.roll}"
+                ),
+            )
+            for student in raw_roll_matches
+        ]
+        return _exact_result(candidates, "roll")
+
+    self_declared_candidates: list[MatchCandidate] = []
+    seen_ids: set[str] = set()
+    for student in header_roll_matches:
+        seen_ids.add(student.student_id)
+        self_declared_candidates.append(
+            MatchCandidate(
+                student_id=student.student_id,
+                score=1.0,
+                evidence=(
+                    f"self-declared header roll {header_roll_value} matches "
+                    f"roster roll {student.roll} (candidate only)"
+                ),
+            )
+        )
+    for candidate in _name_candidates(raw_value, class_list):
+        if candidate.student_id not in seen_ids:
+            seen_ids.add(candidate.student_id)
+            self_declared_candidates.append(candidate)
+
+    if self_declared_candidates:
+        if header_roll_matches:
+            return MatchResult(
+                status="ambiguous",
+                candidates=self_declared_candidates,
+                method="roll",
+                evidence=(
+                    "Self-declared header roll is candidate-only and requires "
+                    "human review."
+                ),
+            )
+        return MatchResult(
+            status="ambiguous",
+            candidates=self_declared_candidates,
+            method="name_similarity",
+            evidence=(
+                "Name similarity is candidate-only and requires human review."
+            ),
+        )
 
     return MatchResult(
         status="unknown",

@@ -109,6 +109,7 @@ class Submission(BaseModel):
     source_message_id: str | None = None
     raw_identifier: Field[str] | None = None
     email: Field[str] | None = None
+    header_roll: Field[str] | None = None
     extracted_text: str | None = None
     low_confidence: bool = False
     ocr_confidence: Field[float] | None = None

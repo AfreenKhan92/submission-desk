@@ -12,7 +12,13 @@ from pathlib import Path
 import pytest
 
 from submission_desk import blind_export, headings, intake, review_queue, rules
-from submission_desk.matcher import find_roll_in_header, normalize_roll, resolve_match
+from submission_desk.matcher import (
+    Identifiers,
+    find_roll_in_header,
+    match_student,
+    normalize_roll,
+    resolve_match,
+)
 from submission_desk.orchestrator import run_pipeline
 from submission_desk.rules import (
     check_on_time,
@@ -20,7 +26,7 @@ from submission_desk.rules import (
     detect_questions_answered,
     within_word_limit,
 )
-from submission_desk.schemas import Assignment
+from submission_desk.schemas import Assignment, Field, Student
 from submission_desk.states import State
 from submission_desk.submission_store import submission_count
 
@@ -458,6 +464,130 @@ def test_run_pipeline_allows_empty_rubric_when_assess_limit_is_zero(
 
     assert len(results) == 1
     assert results[0].submission.state == State.READY_TO_ASSESS
+
+
+def test_matching_policy_verified_email_vs_self_declared_header_roll() -> None:
+    """Verified emails match; self-declared rolls suggest candidates and flag conflicts."""
+    roster = [
+        Student(
+            student_id="CSE/22/009",
+            name="Rahul Saha",
+            gender="",
+            roll="CSE/22/009",
+            email="rahul.saha22@stu.example.edu",
+        ),
+        Student(
+            student_id="CSE/22/016",
+            name="Tanvi Chatterjee",
+            gender="",
+            roll="CSE/22/016",
+            email="tanvi.chatterjee22@stu.example.edu",
+        ),
+        Student(
+            student_id="CSE/22/019",
+            name="Sneha Biswas",
+            gender="",
+            roll="CSE/22/019",
+            email="sneha.biswas22@stu.example.edu",
+        ),
+        Student(
+            student_id="CSE/22/028",
+            name="Tanvi Kar",
+            gender="",
+            roll="CSE/22/028",
+            email="tanvi.kar22@stu.example.edu",
+        ),
+    ]
+
+    # Non-roster email + self-declared header roll -> ambiguous, roll candidate first
+    rahul = match_student(
+        Identifiers(
+            raw_identifier=Field[str](
+                value="rahul.saha.2004@gmail.com",
+                evidence="From: Rahul S <rahul.saha.2004@gmail.com>",
+                source="sender_header",
+            ),
+            email=Field[str](
+                value="rahul.saha.2004@gmail.com",
+                evidence="rahul.saha.2004@gmail.com",
+                source="sender_header",
+            ),
+            header_roll=Field[str](
+                value="CSE/22/009",
+                evidence="Rahul Saha 22CSE09",
+                source="submission_header",
+            ),
+        ),
+        roster,
+    )
+    assert rahul.status == "ambiguous"
+    assert rahul.matched_student_id is None
+    assert rahul.candidates[0].student_id == "CSE/22/009"
+
+    # WhatsApp display name + self-declared header roll -> ambiguous, both Tanvis listed
+    tanvi = match_student(
+        Identifiers(
+            raw_identifier=Field[str](
+                value="Tanvi",
+                evidence="WhatsApp sender: Tanvi",
+                source="sender_header",
+            ),
+            header_roll=Field[str](
+                value="CSE/22/016",
+                evidence="Tanvi Chatterjee — CSE/22/016 — Section B",
+                source="submission_header",
+            ),
+        ),
+        roster,
+    )
+    assert tanvi.status == "ambiguous"
+    assert tanvi.matched_student_id is None
+    candidate_ids = [c.student_id for c in tanvi.candidates]
+    assert candidate_ids[0] == "CSE/22/016"
+    assert "CSE/22/028" in candidate_ids
+
+    # Verified email + conflicting roster header roll -> ambiguous with both candidates
+    conflict = match_student(
+        Identifiers(
+            email=Field[str](
+                value="rahul.saha22@stu.example.edu",
+                evidence="portal account: rahul.saha22@stu.example.edu",
+                source="sender_header",
+            ),
+            header_roll=Field[str](
+                value="CSE/22/016",
+                evidence="Tanvi Chatterjee CSE/22/016",
+                source="submission_header",
+            ),
+        ),
+        roster,
+    )
+    assert conflict.status == "ambiguous"
+    assert conflict.matched_student_id is None
+    assert {c.student_id for c in conflict.candidates} == {
+        "CSE/22/009",
+        "CSE/22/016",
+    }
+    assert "conflict" in conflict.evidence.casefold()
+
+    # Verified email + header roll not on roster (typo) -> matches by verified email
+    sneha = match_student(
+        Identifiers(
+            email=Field[str](
+                value="sneha.biswas22@stu.example.edu",
+                evidence="portal account: sneha.biswas22@stu.example.edu",
+                source="sender_header",
+            ),
+            header_roll=Field[str](
+                value="CSE/22/091",
+                evidence="Name: Sneha Biswas   Roll: CSE/22/091",
+                source="submission_header",
+            ),
+        ),
+        roster,
+    )
+    assert sneha.status == "matched"
+    assert sneha.matched_student_id == "CSE/22/019"
 
 
 def test_pipeline_modules_never_reference_expected_json() -> None:

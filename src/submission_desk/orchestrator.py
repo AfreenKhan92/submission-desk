@@ -296,6 +296,7 @@ def run_pipeline(
             identifiers = Identifiers(
                 raw_identifier=submission.raw_identifier,
                 email=submission.email,
+                header_roll=submission.header_roll,
             )
             match_result = match_student(identifiers, class_list)
             if match_result.status == "matched":
@@ -337,6 +338,7 @@ def run_pipeline(
                 identifiers.email
                 if match_result.method == "email"
                 else identifiers.raw_identifier
+                or identifiers.header_roll
                 or identifiers.email
             )
             identifier_value = (

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from submission_desk.matcher import normalize_roll
+from submission_desk.matcher import find_roll_in_header, normalize_roll
 from submission_desk.schemas import Assignment, Field, FileRef, Submission
 from submission_desk.states import State
 from submission_desk.submission_store import make_submission_id
@@ -205,6 +205,16 @@ def ingest(meta_path: Path) -> Submission:
         if email is not None and email_match is not None
         else None
     )
+    header_roll_match = find_roll_in_header(text)
+    header_roll_field = (
+        Field[str](
+            value="/".join(header_roll_match[0]),
+            evidence=header_roll_match[1],
+            source="submission_header",
+        )
+        if header_roll_match is not None
+        else None
+    )
     question_numbers = _question_numbers(meta_path)
     unknown_questions = (
         {
@@ -236,6 +246,7 @@ def ingest(meta_path: Path) -> Submission:
         source_message_id=source_message_id,
         raw_identifier=raw_identifier,
         email=email_field,
+        header_roll=header_roll_field,
         extracted_text=text,
         low_confidence=low_confidence,
         ocr_confidence=ocr_confidence,
