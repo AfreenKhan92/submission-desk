@@ -6,15 +6,11 @@ import re
 from datetime import datetime
 from typing import Sequence
 
+from submission_desk.headings import HEADING_PATTERN
 from submission_desk.schemas import Field, Question
 
 MINIMUM_ANSWER_LENGTH = 20
 WORD_PATTERN = re.compile(r"\b[\w'-]+\b", re.UNICODE)
-HEADING_PATTERN = re.compile(
-    r"^\s*(?:Q(?:uestion)?\s*(?P<q_number>\d+)|(?P<d_number>\d+)\.)"
-    r"\s*(?:[:.)-]\s*)?(?P<answer>.*)$",
-    re.IGNORECASE,
-)
 
 
 def _format_datetime(value: datetime) -> str:

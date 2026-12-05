@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import secrets
 from collections import Counter
 from dataclasses import dataclass
@@ -10,15 +9,10 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from submission_desk import assessment_store, identity_store, review_queue
+from submission_desk.headings import HEADING_PATTERN as ANSWER_HEADING
 from submission_desk.schemas import BlindAnswer, Student, Submission
 from submission_desk.scrubber import RedactionTerms, build_redaction_terms, scrub
 from submission_desk.states import State
-
-ANSWER_HEADING = re.compile(
-    r"^\s*(?:Q(?:uestion)?\s*(?P<q_number>\d+)|(?P<d_number>\d+)\.)"
-    r"\s*(?:[:.)-]\s*)?(?P<answer>.*)$",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True)

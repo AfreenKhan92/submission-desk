@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from submission_desk import intake, review_queue
+from submission_desk import blind_export, headings, intake, review_queue, rules
 from submission_desk.matcher import normalize_roll, resolve_match
 from submission_desk.orchestrator import run_pipeline
 from submission_desk.rules import (
@@ -87,6 +87,53 @@ def test_question_detection_handles_skipped_and_unheaded_text() -> None:
     unheaded = detect_questions_answered("Plain prose with no question labels.", [1, 2])
     assert all(value.value is None for value in unheaded.values())
     assert all(value.evidence is None for value in unheaded.values())
+
+
+def test_shared_heading_pattern_supports_real_formats_and_rejects_non_headings() -> None:
+    """One shared pattern handles decorated headings and ignores code/math lines."""
+    assert rules.HEADING_PATTERN is headings.HEADING_PATTERN
+    assert blind_export.ANSWER_HEADING is headings.HEADING_PATTERN
+
+    sample_text = "\n".join(
+        [
+            "=== Question 1 ===",
+            "Arrays give O(1) index lookup while linked lists insert at front in O(1).",
+            "# ---------- Question 2 ----------",
+            "Q = 3",
+            "Time: O(n)",
+            "def reverse_list(head): return head",
+            "# ---------- Q3 ----------",
+            "def is_balanced(s): return True",
+            "Q4:",
+            "Time complexity is O(n) and space complexity is O(n).",
+        ]
+    )
+    detected = detect_questions_answered(sample_text, [1, 2, 3, 4])
+    assert {q: detected[q].value for q in (1, 2, 3, 4)} == {
+        1: True,
+        2: True,
+        3: True,
+        4: True,
+    }
+    split = blind_export.split_answer_text(sample_text)
+    assert set(split) == {1, 2, 3, 4}
+    assert "Q = 3" in split[2]
+    assert "Time: O(n)" in split[2]
+    assert "===" not in split[1]
+    assert "----------" not in split[2]
+    assert "----------" not in split[3]
+
+    plain_heading = headings.HEADING_PATTERN.match("Question 1")
+    assert plain_heading is not None
+    assert plain_heading.group("q_number") == "1"
+
+    numbered_heading = headings.HEADING_PATTERN.match("1. A relation has attributes.")
+    assert numbered_heading is not None
+    assert numbered_heading.group("d_number") == "1"
+    assert numbered_heading.group("answer") == "A relation has attributes."
+
+    for non_heading in ("Q = 3", "Q1 = 3", "Time: O(n)", "0.5", "print('Q2 tests')"):
+        assert headings.HEADING_PATTERN.match(non_heading) is None
 
 
 def test_word_count_and_limit_are_plain_deterministic_rules() -> None:
