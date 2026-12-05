@@ -26,6 +26,18 @@ ROLL_PATTERNS = (
         r"[\s/-]*(?P<number>\d{1,3})\s*$",
         re.IGNORECASE,
     ),
+    re.compile(
+        r"^\s*(?P<dept>[A-Za-z]{2,5})(?P<year>\d{2})(?P<number>\d{1,3})\s*$",
+        re.IGNORECASE,
+    ),
+)
+# Require >=2 roll digits when glued after dept+year in free text so course codes like CS201 do not match.
+HEADER_ROLL_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    r"[A-Za-z]{2,5}[\s/-]+\d{2}[\s/-]+\d{1,3}|"
+    r"\d{2}[\s/-]*[A-Za-z]{2,5}[\s/-]*\d{1,3}|"
+    r"[A-Za-z]{2,5}\d{2}\d{2,3}"
+    r")(?![A-Za-z0-9])"
 )
 NAME_THRESHOLD = 0.35
 
@@ -66,6 +78,21 @@ def normalize_roll(raw: str) -> tuple[str, str, str] | None:
                 groups["year"],
                 groups["number"].zfill(3),
             )
+    return None
+
+
+def find_roll_in_header(
+    text: str, first_n_lines: int = 5
+) -> tuple[tuple[str, str, str], str] | None:
+    """Scan the first non-empty lines for a roll-like token without guessing."""
+    if first_n_lines <= 0:
+        return None
+    non_empty_lines = [line for line in text.splitlines() if line.strip()]
+    for line in non_empty_lines[:first_n_lines]:
+        for match in HEADER_ROLL_PATTERN.finditer(line):
+            normalized = normalize_roll(match.group(0))
+            if normalized is not None:
+                return normalized, line.strip()
     return None
 
 

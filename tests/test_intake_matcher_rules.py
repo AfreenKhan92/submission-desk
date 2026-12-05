@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from submission_desk import blind_export, headings, intake, review_queue, rules
-from submission_desk.matcher import normalize_roll, resolve_match
+from submission_desk.matcher import find_roll_in_header, normalize_roll, resolve_match
 from submission_desk.orchestrator import run_pipeline
 from submission_desk.rules import (
     check_on_time,
@@ -39,6 +39,9 @@ SAMPLE_DIR = ROOT / "data" / "sample"
         ("cse/22/45", ("CSE", "22", "045")),
         ("  CSE / 22 / 045  ", ("CSE", "22", "045")),
         ("22-CSE-45", ("CSE", "22", "045")),
+        ("cse22024", ("CSE", "22", "024")),
+        ("cse/22/07", ("CSE", "22", "007")),
+        ("CSE/22/18", ("CSE", "22", "018")),
         ("not-a-roll", None),
         ("CSE/2022/045", None),
     ],
@@ -48,6 +51,39 @@ def test_normalize_roll_formats(
 ) -> None:
     """Supported roll shapes normalize consistently and malformed input stays unknown."""
     assert normalize_roll(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("header_text", "expected_roll"),
+    [
+        ("Rahul Saha 22CSE09", ("CSE", "22", "009")),
+        ("Sayan Paul / CSE/22/024", ("CSE", "22", "024")),
+        ("Meghna Sen CSE-22-014", ("CSE", "22", "014")),
+        ("Rohan Das (22CSE011)", ("CSE", "22", "011")),
+        ("Priya Mondal | CSE/22/021 | Sec B", ("CSE", "22", "021")),
+        (
+            "Name: Aarav Banerjee | Roll: CSE/22/003 | Section A",
+            ("CSE", "22", "003"),
+        ),
+        ("Tanvi Chatterjee — CSE/22/016 — Section B", ("CSE", "22", "016")),
+        ("Ankita Dutta, CSE/22/027", ("CSE", "22", "027")),
+        ("Sayan Paul cse22024", ("CSE", "22", "024")),
+        ("\n\n\n\n\n   Rahul Saha 22CSE09   ", ("CSE", "22", "009")),
+        ("# Kunal Ghosh, roll 18, section B\n# CS201 assignment 3", None),
+        ("roll 18", None),
+    ],
+)
+def test_find_roll_in_header(
+    header_text: str, expected_roll: tuple[str, str, str] | None
+) -> None:
+    """Header scanner finds real roll tokens in leading lines without guessing."""
+    result = find_roll_in_header(header_text)
+    if expected_roll is None:
+        assert result is None
+    else:
+        assert result is not None
+        assert result[0] == expected_roll
+        assert result[1] in header_text
 
 
 def test_check_on_time_deadline_and_extension_cases() -> None:
