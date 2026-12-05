@@ -5,12 +5,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Literal, Sequence
 
-from submission_desk.headings import HEADING_PATTERN
+from submission_desk.headings import HEADING_PATTERN, split_answer_text
 from submission_desk.schemas import Field, Question
 
 MINIMUM_ANSWER_LENGTH = 20
+IMAGE_ATTACHMENT_SUFFIXES = frozenset(
+    {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic"}
+)
 WORD_PATTERN = re.compile(r"\b[\w'-]+\b", re.UNICODE)
 
 
@@ -122,8 +126,27 @@ def within_word_limit(text: str, word_limit: int) -> bool:
     return count_words(text) <= word_limit
 
 
+def q1_word_count(text: str) -> int | None:
+    """Count words in Q1 only using the shared heading splitter."""
+    q1_text = split_answer_text(text).get(1)
+    if q1_text is None:
+        return None
+    return count_words(q1_text)
+
+
+def has_image_attachment(attachments: Sequence[str]) -> bool:
+    """Return whether any extra attachment filename is an image."""
+    return any(
+        Path(name).suffix.lower() in IMAGE_ATTACHMENT_SUFFIXES
+        for name in attachments
+    )
+
+
 def detect_questions_answered(
-    text: str, questions: Sequence[Question | int]
+    text: str,
+    questions: Sequence[Question | int],
+    *,
+    has_image_attachment: bool = False,
 ) -> dict[int, Field[bool]]:
     """Detect recognized question headings and require a minimum answer length."""
     question_numbers = [
@@ -174,6 +197,12 @@ def detect_questions_answered(
             results[question_no] = Field[bool](
                 value=has_answer,
                 evidence=heading,
+                source="submission_text",
+            )
+        elif has_image_attachment:
+            results[question_no] = Field[bool](
+                value=None,
+                evidence="handwritten attachment, needs human/OCR",
                 source="submission_text",
             )
         elif recognized_headings:

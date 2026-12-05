@@ -25,6 +25,7 @@ from submission_desk.rules import (
     compute_lateness,
     count_words,
     detect_questions_answered,
+    q1_word_count,
     within_word_limit,
 )
 from submission_desk.schemas import Assignment, Field, Student
@@ -634,6 +635,139 @@ def test_matching_policy_verified_email_vs_self_declared_header_roll() -> None:
     )
     assert sneha.status == "matched"
     assert sneha.matched_student_id == "CSE/22/019"
+
+
+def test_q1_word_limit_counts_only_q1_and_flags_over_limit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only Q1 counts toward the 200-word limit, recording q1_over_200_words."""
+    sample_dir = tmp_path / "sample"
+    submissions_dir = sample_dir / "submissions"
+    submissions_dir.mkdir(parents=True)
+    for file_name in ("class_list.csv", "extensions.json"):
+        shutil.copy2(SAMPLE_DIR / file_name, sample_dir / file_name)
+    assignment_doc = json.loads((SAMPLE_DIR / "assignment.json").read_text(encoding="utf-8"))
+    assignment_doc["word_limit"] = 200
+    assignment_doc["rubric"] = {"questions": []}
+    (sample_dir / "assignment.json").write_text(
+        json.dumps(assignment_doc), encoding="utf-8"
+    )
+
+    short_q1 = " ".join(["word"] * 50)
+    long_q2 = " ".join(["code"] * 250)
+    (submissions_dir / "short_q1.txt").write_text(
+        f"Question 1\n{short_q1}\nQuestion 2\n{long_q2}\n", encoding="utf-8"
+    )
+    (submissions_dir / "short_q1.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-10-15T12:00:00+05:30",
+                "raw_sender_or_email_header": "portal account: aarya.sen@example.invalid",
+                "original_filename": "short_q1.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    over_q1 = " ".join(["word"] * 205)
+    (submissions_dir / "over_q1.txt").write_text(
+        f"Question 1\n{over_q1}\nQuestion 2\n{short_q1}\n", encoding="utf-8"
+    )
+    (submissions_dir / "over_q1.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-10-15T12:05:00+05:30",
+                "raw_sender_or_email_header": "portal account: tara.bose@example.invalid",
+                "original_filename": "over_q1.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert q1_word_count(f"Question 1\n{short_q1}\nQuestion 2\n{long_q2}\n") == 50
+    results = run_pipeline(sample_dir, assess_limit=0, **_db_paths(tmp_path))
+    capsys.readouterr()
+    by_name = {item.filename: item for item in results}
+
+    assert by_name["short_q1.txt"].q1_word_count == 50
+    assert by_name["short_q1.txt"].within_word_limit is True
+    assert by_name["short_q1.txt"].flags == ()
+    assert by_name["over_q1.txt"].q1_word_count == 205
+    assert by_name["over_q1.txt"].within_word_limit is False
+    assert by_name["over_q1.txt"].flags == ("q1_over_200_words",)
+    assert by_name["over_q1.txt"].submission.flags == ["q1_over_200_words"]
+
+
+def test_image_attachment_marks_absent_questions_unknown_not_false(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Missing headings stay False normally, but become None with an image attachment."""
+    sample_dir = tmp_path / "sample"
+    submissions_dir = sample_dir / "submissions"
+    submissions_dir.mkdir(parents=True)
+    for file_name in ("class_list.csv", "extensions.json"):
+        shutil.copy2(SAMPLE_DIR / file_name, sample_dir / file_name)
+    assignment_doc = json.loads((SAMPLE_DIR / "assignment.json").read_text(encoding="utf-8"))
+    assignment_doc["rubric"] = {"questions": []}
+    (sample_dir / "assignment.json").write_text(
+        json.dumps(assignment_doc), encoding="utf-8"
+    )
+
+    body = (
+        "# ---------- Q2 ----------\n"
+        "def reverse_list(head): return head\n"
+        "# ---------- Q3 ----------\n"
+        "def is_balanced(s): return len(s) == 0\n"
+    )
+    (submissions_dir / "with_jpg.py").write_text(body, encoding="utf-8")
+    (submissions_dir / "with_jpg.py.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-10-15T12:00:00+05:30",
+                "raw_sender_or_email_header": "portal account: aarya.sen@example.invalid",
+                "original_filename": "with_jpg.py",
+                "attachments": ["Q1_Q4_handwritten.jpg"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (submissions_dir / "no_jpg.py").write_text(body, encoding="utf-8")
+    (submissions_dir / "no_jpg.py.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-10-15T12:05:00+05:30",
+                "raw_sender_or_email_header": "portal account: tara.bose@example.invalid",
+                "original_filename": "no_jpg.py",
+                "attachments": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    results = run_pipeline(sample_dir, assess_limit=0, **_db_paths(tmp_path))
+    capsys.readouterr()
+    by_name = {item.filename: item for item in results}
+
+    with_jpg_q = by_name["with_jpg.py"].submission.questions_answered
+    assert {q: with_jpg_q[q].value for q in (1, 2, 3, 4)} == {
+        1: None,
+        2: True,
+        3: True,
+        4: None,
+    }
+    assert "handwritten attachment" in (with_jpg_q[1].evidence or "")
+
+    no_jpg_q = by_name["no_jpg.py"].submission.questions_answered
+    assert {q: no_jpg_q[q].value for q in (1, 2, 3, 4)} == {
+        1: False,
+        2: True,
+        3: True,
+        4: False,
+    }
 
 
 def test_pipeline_modules_never_reference_expected_json() -> None:

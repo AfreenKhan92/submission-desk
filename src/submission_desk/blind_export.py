@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from submission_desk import assessment_store, identity_store, review_queue
-from submission_desk.headings import HEADING_PATTERN as ANSWER_HEADING
+from submission_desk.headings import (
+    HEADING_PATTERN as ANSWER_HEADING,
+    split_answer_text,
+)
 from submission_desk.schemas import BlindAnswer, Student, Submission
 from submission_desk.scrubber import RedactionTerms, build_redaction_terms, scrub
 from submission_desk.states import State
@@ -22,26 +25,6 @@ class BlindExportResult:
     token: str
     redaction_counts: dict[str, int]
     flags: tuple[str, ...]
-
-
-def split_answer_text(text: str) -> dict[int, str]:
-    """Split answer text by detected question headings without adding content."""
-    sections: dict[int, list[str]] = {}
-    current_question: int | None = None
-    for line in text.splitlines():
-        match = ANSWER_HEADING.match(line)
-        if match is not None:
-            question_number = match.group("q_number") or match.group("d_number")
-            current_question = int(question_number)
-            sections.setdefault(current_question, []).append(
-                match.group("answer").strip()
-            )
-        elif current_question is not None:
-            sections[current_question].append(line.strip())
-    return {
-        question_no: "\n".join(lines).strip()
-        for question_no, lines in sections.items()
-    }
 
 
 def _token_for_submission(

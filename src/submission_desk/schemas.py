@@ -113,6 +113,8 @@ class Submission(BaseModel):
     extracted_text: str | None = None
     low_confidence: bool = False
     ocr_confidence: Field[float] | None = None
+    attachments: list[str] = PydanticField(default_factory=list)
+    flags: list[str] = PydanticField(default_factory=list)
 
     @model_validator(mode="after")
     def stuck_origin_matches_state(self) -> Submission:

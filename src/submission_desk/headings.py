@@ -12,3 +12,23 @@ HEADING_PATTERN = re.compile(
     r"[\s#=\-*_]*$",
     re.IGNORECASE,
 )
+
+
+def split_answer_text(text: str) -> dict[int, str]:
+    """Split answer text by detected question headings without adding content."""
+    sections: dict[int, list[str]] = {}
+    current_question: int | None = None
+    for line in text.splitlines():
+        match = HEADING_PATTERN.match(line)
+        if match is not None:
+            question_number = match.group("q_number") or match.group("d_number")
+            current_question = int(question_number)
+            sections.setdefault(current_question, []).append(
+                match.group("answer").strip()
+            )
+        elif current_question is not None:
+            sections[current_question].append(line.strip())
+    return {
+        question_no: "\n".join(lines).strip()
+        for question_no, lines in sections.items()
+    }

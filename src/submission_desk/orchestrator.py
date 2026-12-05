@@ -31,9 +31,9 @@ from submission_desk.rules import (
     LatenessResult,
     check_on_time,
     compute_lateness,
-    count_words,
     detect_questions_answered,
-    within_word_limit,
+    has_image_attachment,
+    q1_word_count,
 )
 from submission_desk.schemas import Assignment, Field, Student, Submission
 from submission_desk.rubric import load_rubric
@@ -51,6 +51,8 @@ class PipelineItem:
     error: str | None = None
     filename: str | None = None
     lateness: LatenessResult | None = None
+    q1_word_count: int | None = None
+    flags: tuple[str, ...] = ()
 
 
 def _read_assignment(sample_dir: Path) -> Assignment:
@@ -400,12 +402,24 @@ def run_pipeline(
                 }
             else:
                 submission.questions_answered = detect_questions_answered(
-                    submission.extracted_text, assignment.questions
+                    submission.extracted_text,
+                    assignment.questions,
+                    has_image_attachment=has_image_attachment(
+                        submission.attachments
+                    ),
                 )
-            word_count = count_words(submission.extracted_text)
-            within_limit = within_word_limit(
-                submission.extracted_text, assignment.word_limit
-            )
+            word_count = q1_word_count(submission.extracted_text)
+            q1_state = submission.questions_answered.get(1)
+            if word_count is not None:
+                within_limit: bool | None = word_count <= assignment.word_limit
+            elif q1_state is not None and q1_state.value is None:
+                within_limit = None
+            else:
+                within_limit = True
+            rule_flags: list[str] = []
+            if word_count is not None and word_count > assignment.word_limit:
+                rule_flags.append("q1_over_200_words")
+            submission.flags = list(rule_flags)
             questions_evidence = ", ".join(
                 f"Q{question_no}="
                 f"{field.value if field.value is not None else 'unknown'}"
@@ -429,7 +443,8 @@ def run_pipeline(
             )
             rules_evidence = (
                 f"{on_time_evidence}; "
-                f"word_count={word_count}/{assignment.word_limit}; "
+                f"q1_word_count={word_count}/{assignment.word_limit}; "
+                f"flags={','.join(rule_flags) or 'none'}; "
                 f"question headings checked={questions_evidence}; "
                 f"low_confidence={submission.low_confidence}"
             )
@@ -457,6 +472,8 @@ def run_pipeline(
                     within_word_limit=within_limit,
                     filename=Path(submission.files[0].path).name,
                     lateness=lateness,
+                    q1_word_count=word_count,
+                    flags=tuple(rule_flags),
                 )
             )
         except Exception as error:

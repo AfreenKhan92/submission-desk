@@ -191,6 +191,16 @@ def ingest(meta_path: Path) -> Submission:
     submission_id = make_submission_id(source, source_message_id, [sha256])
     ocr_confidence = _ocr_confidence(source, meta)
     low_confidence = _is_low_confidence(source, ocr_confidence)
+    raw_attachments = meta.get("attachments")
+    attachments = (
+        [
+            item.strip()
+            for item in raw_attachments
+            if isinstance(item, str) and item.strip()
+        ]
+        if isinstance(raw_attachments, list)
+        else []
+    )
     source_field = Field[Source](
         value=source,
         evidence=f"source: {source}",
@@ -250,4 +260,5 @@ def ingest(meta_path: Path) -> Submission:
         extracted_text=text,
         low_confidence=low_confidence,
         ocr_confidence=ocr_confidence,
+        attachments=attachments,
     )
