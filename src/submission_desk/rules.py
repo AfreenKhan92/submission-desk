@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
-from typing import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal, Sequence
 
 from submission_desk.headings import HEADING_PATTERN
 from submission_desk.schemas import Field, Question
@@ -43,6 +44,72 @@ def check_on_time(
             f"(regular deadline {_format_datetime(deadline)})"
         )
     return Field[bool](value=on_time, evidence=evidence, source="rule_check")
+
+
+LatenessBand = Literal["on_time", "late_10", "late_25", "not_marked"]
+
+
+@dataclass(frozen=True)
+class LatenessResult:
+    """Deterministic lateness band and penalty derived from timestamps."""
+
+    hours_late: float | None
+    band: LatenessBand | None
+    penalty_pct: int | None
+    effective_deadline: datetime
+    evidence: str
+
+
+def compute_lateness(
+    received_at: datetime | None,
+    deadline: datetime,
+    extension_until: datetime | None,
+) -> LatenessResult:
+    """Compute lateness band and penalty without guessing missing timestamps."""
+    effective_deadline = extension_until or deadline
+    on_time_field = check_on_time(received_at, deadline, extension_until)
+    if on_time_field.value is None or received_at is None:
+        return LatenessResult(
+            hours_late=None,
+            band=None,
+            penalty_pct=None,
+            effective_deadline=effective_deadline,
+            evidence="received_at unknown",
+        )
+    if on_time_field.value is True:
+        return LatenessResult(
+            hours_late=0.0,
+            band="on_time",
+            penalty_pct=0,
+            effective_deadline=effective_deadline,
+            evidence=f"{on_time_field.evidence}; band=on_time; penalty=0%",
+        )
+
+    delta = received_at - effective_deadline
+    hours_late = delta.total_seconds() / 3600.0
+    if delta <= timedelta(hours=24):
+        band: LatenessBand = "late_10"
+        penalty_pct: int | None = 10
+        penalty_label = "10%"
+    elif delta <= timedelta(hours=72):
+        band = "late_25"
+        penalty_pct = 25
+        penalty_label = "25%"
+    else:
+        band = "not_marked"
+        penalty_pct = None
+        penalty_label = "not_marked"
+
+    return LatenessResult(
+        hours_late=hours_late,
+        band=band,
+        penalty_pct=penalty_pct,
+        effective_deadline=effective_deadline,
+        evidence=(
+            f"{on_time_field.evidence}; {hours_late:.2f}h late; "
+            f"band={band}; penalty={penalty_label}"
+        ),
+    )
 
 
 def count_words(text: str) -> int:

@@ -6,7 +6,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -22,6 +22,7 @@ from submission_desk.matcher import (
 from submission_desk.orchestrator import run_pipeline
 from submission_desk.rules import (
     check_on_time,
+    compute_lateness,
     count_words,
     detect_questions_answered,
     within_word_limit,
@@ -106,6 +107,51 @@ def test_check_on_time_deadline_and_extension_cases() -> None:
     unknown = check_on_time(None, deadline, None)
     assert unknown.value is None
     assert unknown.evidence is None
+
+
+def test_compute_lateness_bands_and_boundaries() -> None:
+    """Lateness bands follow exact second-level deadline and 24h/72h cutoffs."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    deadline = datetime(2026, 11, 27, 23, 59, 0, tzinfo=ist)
+    ext_mon = datetime(2026, 11, 30, 23, 59, 0, tzinfo=ist)
+
+    on_time = compute_lateness(datetime(2026, 11, 27, 23, 58, 41, tzinfo=ist), deadline, None)
+    assert (on_time.band, on_time.penalty_pct, on_time.hours_late) == ("on_time", 0, 0.0)
+
+    exact_deadline = compute_lateness(datetime(2026, 11, 27, 23, 59, 0, tzinfo=ist), deadline, None)
+    assert (exact_deadline.band, exact_deadline.penalty_pct) == ("on_time", 0)
+
+    one_sec_late = compute_lateness(datetime(2026, 11, 27, 23, 59, 1, tzinfo=ist), deadline, None)
+    assert (one_sec_late.band, one_sec_late.penalty_pct) == ("late_10", 10)
+
+    next_day = compute_lateness(datetime(2026, 11, 28, 2, 40, 9, tzinfo=ist), deadline, None)
+    assert (next_day.band, next_day.penalty_pct) == ("late_10", 10)
+
+    exact_24h = compute_lateness(deadline + timedelta(hours=24), deadline, None)
+    assert (exact_24h.band, exact_24h.penalty_pct, exact_24h.hours_late) == ("late_10", 10, 24.0)
+
+    over_24h = compute_lateness(deadline + timedelta(hours=24, seconds=1), deadline, None)
+    assert (over_24h.band, over_24h.penalty_pct) == ("late_25", 25)
+
+    sun_morning = compute_lateness(datetime(2026, 11, 29, 6, 12, 26, tzinfo=ist), deadline, None)
+    assert (sun_morning.band, sun_morning.penalty_pct) == ("late_25", 25)
+
+    with_extension = compute_lateness(datetime(2026, 11, 29, 16, 5, 50, tzinfo=ist), deadline, ext_mon)
+    assert (with_extension.band, with_extension.penalty_pct, with_extension.effective_deadline) == (
+        "on_time",
+        0,
+        ext_mon,
+    )
+
+    exact_72h = compute_lateness(deadline + timedelta(hours=72), deadline, None)
+    assert (exact_72h.band, exact_72h.penalty_pct) == ("late_25", 25)
+
+    over_72h = compute_lateness(deadline + timedelta(hours=73), deadline, None)
+    assert (over_72h.band, over_72h.penalty_pct, over_72h.hours_late) == ("not_marked", None, 73.0)
+
+    unknown = compute_lateness(None, deadline, None)
+    assert (unknown.band, unknown.penalty_pct, unknown.hours_late) == (None, None, None)
+    assert unknown.effective_deadline == deadline
 
 
 def test_question_detection_handles_skipped_and_unheaded_text() -> None:

@@ -28,7 +28,9 @@ from submission_desk.matcher import (
     match_student,
 )
 from submission_desk.rules import (
+    LatenessResult,
     check_on_time,
+    compute_lateness,
     count_words,
     detect_questions_answered,
     within_word_limit,
@@ -48,6 +50,7 @@ class PipelineItem:
     within_word_limit: bool | None
     error: str | None = None
     filename: str | None = None
+    lateness: LatenessResult | None = None
 
 
 def _read_assignment(sample_dir: Path) -> Assignment:
@@ -361,6 +364,11 @@ def run_pipeline(
             if submission.extracted_text is None:
                 raise ValueError("intake did not produce submission text")
             received_at = submission.received_at.value
+            extension_until_value = (
+                submission.extension_until.value
+                if submission.extension_until is not None
+                else None
+            )
             if (
                 submission.student_id.value is None
                 and received_at is not None
@@ -371,15 +379,17 @@ def run_pipeline(
                     evidence="student not matched, extension cannot be checked",
                     source="rule_check",
                 )
+                lateness: LatenessResult | None = None
             else:
                 submission.on_time = check_on_time(
                     received_at,
                     assignment.deadline,
-                    (
-                        submission.extension_until.value
-                        if submission.extension_until is not None
-                        else None
-                    ),
+                    extension_until_value,
+                )
+                lateness = compute_lateness(
+                    received_at,
+                    assignment.deadline,
+                    extension_until_value,
                 )
             if submission.low_confidence:
                 submission.questions_answered = {
@@ -403,8 +413,22 @@ def run_pipeline(
                     submission.questions_answered.items()
                 )
             )
+            on_time_evidence = (
+                lateness.evidence
+                if lateness is not None
+                else (submission.on_time.evidence or "received_at unknown")
+            )
+            penalty_label = (
+                "unknown"
+                if lateness is None or lateness.band is None
+                else (
+                    "not_marked"
+                    if lateness.band == "not_marked"
+                    else f"{lateness.penalty_pct}%"
+                )
+            )
             rules_evidence = (
-                f"{submission.on_time.evidence or 'received_at unknown'}; "
+                f"{on_time_evidence}; "
                 f"word_count={word_count}/{assignment.word_limit}; "
                 f"question headings checked={questions_evidence}; "
                 f"low_confidence={submission.low_confidence}"
@@ -419,6 +443,7 @@ def run_pipeline(
                     "rules",
                     (
                         f"on_time={submission.on_time.value}; "
+                        f"penalty={penalty_label}; "
                         f"within_word_limit={within_limit}"
                     ),
                     rules_evidence,
@@ -431,6 +456,7 @@ def run_pipeline(
                     word_count=word_count,
                     within_word_limit=within_limit,
                     filename=Path(submission.files[0].path).name,
+                    lateness=lateness,
                 )
             )
         except Exception as error:
