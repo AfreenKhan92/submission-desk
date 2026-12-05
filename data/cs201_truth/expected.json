@@ -1,0 +1,22 @@
+{
+  "pack": "cs201-assignment3",
+  "deadline": "2026-11-27T23:59:00+05:30",
+  "notes": "Hand-written answer key. Keys are the ORIGINAL filenames. Fields ending in _decide are judgement calls: the grader prints them as NEEDS HUMAN DECISION and does not pass/fail them. candidate_contains means the matcher must list that roll as a candidate.",
+  "submissions": [
+    {"file": "Aarav_Banerjee_A3.pdf", "student_id": "CSE/22/003", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess"},
+    {"file": "Assignment3_Ishita.txt", "student_id": "CSE/22/007", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "q1_over_200_words": true, "state": "ready_to_assess"},
+    {"file": "a3_code.py", "student_id": "CSE/22/005", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": null, "2": true, "3": true, "4": null}, "state": "ready_to_assess", "note": "Q1 and Q4 are in the handwritten JPG, so unknown until OCR or a human reads them"},
+    {"file": "A3_Meghna.pdf", "student_id": "CSE/22/014", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": false, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess"},
+    {"file": "A3_Meghna_corrected.pdf", "student_id": "CSE/22/014", "on_time": false, "late_penalty_pct": 10, "version": 2, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess", "note": "Latest version is late (rule 2.4); professor confirms the 10% trade-off"},
+    {"file": "A3_sayan.pdf", "student_id": "CSE/22/024", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess"},
+    {"file": "Assignment 3 - Ankita.docx", "student_id": "CSE/22/027", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess"},
+    {"file": "sneha_assignment3.txt", "student_id": "CSE/22/019", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess"},
+    {"file": "final_v2.pdf", "student_id": "CSE/22/011", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": false, "4": true}, "state": "ready_to_assess"},
+    {"file": "kunal_a3.py", "student_id": "CSE/22/018", "on_time": false, "late_penalty_pct": 25, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess", "note": "About 30h late; a request is not an extension (rule 2.3)"},
+    {"file": "CS201_A3_PriyaMondal.pdf", "student_id": "CSE/22/021", "on_time": true, "late_penalty_pct": 0, "version": 1, "is_latest": true, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "ready_to_assess", "note": "On time only because of the TA-granted extension to 30 Nov 23:59 (M2)"},
+    {"file": "Assgn3_22CSE09.pdf", "student_id": null, "candidate_contains": "CSE/22/009", "on_time_decide": "True only if the portal was really down (rule 1.2). The portal log shows uploads at 22:15, 23:05, 23:30 and 23:58, so the professor must decide.", "version": null, "is_latest": null, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "needs_matching", "note": "Sent from a gmail address not on the roster; the header roll is self-declared, so it is a candidate only"},
+    {"file": "Assignment 3.pdf", "student_id": null, "candidate_contains": "CSE/22/016", "on_time_decide": "WhatsApp is not an accepted channel (rule 1.3); the professor decides whether it counts", "version": null, "is_latest": null, "questions_answered": {"1": true, "2": true, "3": true, "4": true}, "state": "needs_matching", "note": "Sender is just 'Tanvi'; the roster has CSE/22/016 and CSE/22/028"}
+  ],
+  "similar_pairs": [["A3_sayan.pdf", "Assignment 3 - Ankita.docx"]],
+  "not_submitted_note": "Every roster student who has no file above (includes Imran, CSE/22/015)"
+}
