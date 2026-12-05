@@ -15,6 +15,11 @@ ReviewKind = Literal[
     "scrub_check",
     "assessment_check",
     "deadline_decision",
+    "model_failure",
+    "fabricated_output",
+    "low_confidence",
+    "extension_confirm",
+    "similarity_check",
 ]
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "review_queue.sqlite3"
 
@@ -30,7 +35,9 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
             kind TEXT NOT NULL CHECK (
                 kind IN (
                     'match', 'help_question', 'stuck', 'scrub_check',
-                    'assessment_check', 'deadline_decision'
+                    'assessment_check', 'deadline_decision', 'model_failure',
+                    'fabricated_output', 'low_confidence', 'extension_confirm',
+                    'similarity_check'
                 )
             ),
             reason TEXT NOT NULL,
@@ -44,9 +51,10 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_queue'"
     ).fetchone()
     if row is not None and (
-        "scrub_check" not in row[0]
-        or "assessment_check" not in row[0]
-        or "deadline_decision" not in row[0]
+        "deadline_decision" not in row[0]
+        or "model_failure" not in row[0]
+        or "extension_confirm" not in row[0]
+        or "similarity_check" not in row[0]
     ):
         connection.execute("ALTER TABLE review_queue RENAME TO review_queue_legacy")
         connection.execute(create_table_sql.replace("IF NOT EXISTS ", ""))
