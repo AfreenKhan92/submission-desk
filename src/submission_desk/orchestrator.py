@@ -251,7 +251,6 @@ def run_pipeline(
     if assess_limit is not None and assess_limit < 0:
         raise ValueError("assess_limit must be zero or a positive integer")
     assignment = _read_assignment(sample_dir)
-    rubric = load_rubric(sample_dir / "assignment.json")
     class_list = _read_class_list(sample_dir, identity_db_path)
     extensions = _read_extensions(sample_dir)
     identity_store.replace_extension_grants(extensions, identity_db_path)
@@ -583,7 +582,9 @@ def run_pipeline(
         if assess_limit is None
         else exported_tokens[:assess_limit]
     )
+    rubric = load_rubric(sample_dir / "assignment.json") if tokens_to_assess else None
     for result_index, token in tokens_to_assess:
+        assert rubric is not None
         result = results[result_index]
         submission = result.submission
         question_results = assess_token(

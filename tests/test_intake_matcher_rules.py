@@ -352,6 +352,31 @@ def test_corrupt_metadata_is_parked_in_stuck_without_crashing(
     assert "JSONDecodeError" in row[1]
 
 
+def test_run_pipeline_allows_empty_rubric_when_assess_limit_is_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """run_pipeline loads the rubric lazily so assess_limit=0 works with empty rubrics."""
+    sample_dir = tmp_path / "sample"
+    submissions_dir = sample_dir / "submissions"
+    submissions_dir.mkdir(parents=True)
+    for file_name in ("class_list.csv", "extensions.json"):
+        shutil.copy2(SAMPLE_DIR / file_name, sample_dir / file_name)
+    assignment_doc = json.loads((SAMPLE_DIR / "assignment.json").read_text(encoding="utf-8"))
+    assignment_doc["rubric"] = {"questions": []}
+    (sample_dir / "assignment.json").write_text(
+        json.dumps(assignment_doc), encoding="utf-8"
+    )
+    for file_name in ("01_regular_portal.txt", "01_regular_portal.meta.json"):
+        shutil.copy2(SAMPLE_DIR / "submissions" / file_name, submissions_dir)
+    paths = _db_paths(tmp_path)
+
+    results = run_pipeline(sample_dir, assess_limit=0, **paths)
+    capsys.readouterr()
+
+    assert len(results) == 1
+    assert results[0].submission.state == State.READY_TO_ASSESS
+
+
 def test_pipeline_modules_never_reference_expected_json() -> None:
     """Runtime intake, matching, rules, and orchestration avoid grading truth."""
     module_dir = ROOT / "src" / "submission_desk"
