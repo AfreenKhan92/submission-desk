@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, Sequence
+from typing import Literal, Protocol, Sequence
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT_ASSIGNMENT_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "sample" / "assignment.json"
@@ -21,6 +22,16 @@ class Criterion(BaseModel):
     criterion_id: str
     description: str
     weight: float = Field(gt=0)
+    judge: Literal["model", "professor"] = "model"
+    accepted_phrases: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def model_criteria_have_phrase_hints(self) -> Criterion:
+        if self.judge == "model" and not 2 <= len(self.accepted_phrases) <= 4:
+            raise ValueError("model criteria need 2 to 4 accepted phrase hints")
+        if any(not phrase.strip() for phrase in self.accepted_phrases):
+            raise ValueError("accepted phrase hints must not be empty")
+        return self
 
 
 class RubricQuestion(BaseModel):
@@ -44,7 +55,16 @@ class AssessmentRubric(BaseModel):
 
 class VerdictLike(Protocol):
     criterion_id: str
-    verdict: str
+    verdict: str | None
+
+
+@dataclass(frozen=True)
+class DraftQuestionResult:
+    """Confirmed rubric weight and criteria that still need review."""
+
+    confirmed_points: float
+    available_points: float
+    open_criteria: tuple[str, ...]
 
 
 def load_rubric(assignment_path: Path) -> AssessmentRubric:
@@ -73,6 +93,10 @@ def load_rubric(assignment_path: Path) -> AssessmentRubric:
             raise ValueError(
                 f"question {question.question_no} must contain at least one criterion"
             )
+        if not any(criterion.judge == "model" for criterion in question.criteria):
+            raise ValueError(
+                f"question {question.question_no} needs a model-judged criterion"
+            )
         ids = [criterion.criterion_id for criterion in question.criteria]
         if len(ids) != len(set(ids)):
             raise ValueError(
@@ -81,22 +105,32 @@ def load_rubric(assignment_path: Path) -> AssessmentRubric:
     return rubric
 
 
-def score_question(
+def summarize_question(
     question: RubricQuestion, results: Sequence[VerdictLike]
-) -> float | None:
-    """Compute weighted marks, refusing to turn any unclear verdict into a mark."""
+) -> DraftQuestionResult:
+    """Report confirmed criterion weight without calculating a final mark."""
     verdicts = {result.criterion_id: result.verdict for result in results}
     expected_ids = {criterion.criterion_id for criterion in question.criteria}
     if expected_ids != verdicts.keys():
         raise ValueError("criterion results do not match the question rubric")
-    if any(verdict == "unclear" for verdict in verdicts.values()):
-        return None
-    if any(verdict not in {"met", "not_met"} for verdict in verdicts.values()):
+    automatic = [
+        criterion for criterion in question.criteria if criterion.judge == "model"
+    ]
+    if not automatic:
         raise ValueError("criterion result contains an unsupported verdict")
-    total_weight = sum(criterion.weight for criterion in question.criteria)
-    met_weight = sum(
+    confirmed_points = sum(
         criterion.weight
-        for criterion in question.criteria
+        for criterion in automatic
         if verdicts[criterion.criterion_id] == "met"
     )
-    return met_weight / total_weight * question.max_marks
+    open_criteria = tuple(
+        criterion.criterion_id
+        for criterion in question.criteria
+        if criterion.judge == "professor"
+        or verdicts[criterion.criterion_id] != "met"
+    )
+    return DraftQuestionResult(
+        confirmed_points=confirmed_points,
+        available_points=sum(criterion.weight for criterion in automatic),
+        open_criteria=open_criteria,
+    )

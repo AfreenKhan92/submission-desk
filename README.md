@@ -55,8 +55,23 @@ python scripts/run_pipeline.py --assess-limit 3
 ```
 
 Omit `--assess-limit` to assess every exported, unflagged submission. The
-Assessor creates drafts only; unclear criteria require professor review, and
-the professor's later approval remains a separate workflow step.
+Assessor creates drafts only; it reports confirmed rubric weight and lists
+criteria still open for professor review instead of calculating a final mark.
+An accepted phrase confirms its criterion with the exact matching answer text,
+unless a nearby negation sends the answer to the model. A phrase miss also calls
+the model. Model `not_met` becomes `no_evidence` for professor review; `met`
+requires a verified quote and agreement between both passes. Disagreement or
+invalid output is `unclear`. The only zero is the deterministic not-answered
+rule check. Professor approval remains a separate workflow step.
+
+Run the offline sample criterion comparison after an assessment with:
+
+```powershell
+python scripts/grade_assessor.py
+```
+
+Only this grader consumes `expected_criteria` from `data/sample/expected.json`;
+those labels are not available to the assessment pipeline.
 
 ## Limits
 

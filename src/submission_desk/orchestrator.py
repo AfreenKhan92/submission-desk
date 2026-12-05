@@ -104,11 +104,9 @@ def _trace_line(
     )
 
 
-def _format_score(score: float | None) -> str:
-    """Render a computed score without unnecessary trailing zeroes."""
-    if score is None:
-        return "professor_to_check"
-    return f"{score:.2f}".rstrip("0").rstrip(".")
+def _format_weight(weight: float) -> str:
+    """Render confirmed rubric weights without implying a final mark."""
+    return f"{weight:.2f}".rstrip("0").rstrip(".")
 
 
 def _fallback_submission(meta_path: Path) -> tuple[Submission, list[str], str]:
@@ -600,23 +598,33 @@ def run_pipeline(
         evidence_parts = []
         for question in rubric.questions:
             assessment = by_question[question.question_no]
-            unresolved_criteria = [
+            criteria_for_review = [
                 criterion
                 for criterion in assessment.criteria
-                if criterion.verdict == "unclear"
+                if criterion.status in {"professor_to_check", "professor_to_judge"}
             ]
-            if unresolved_criteria:
-                for criterion in unresolved_criteria:
+            if criteria_for_review:
+                for criterion in criteria_for_review:
+                    reason = criterion.reason or (
+                        f"professor to judge: {criterion.criterion_id}"
+                        if criterion.status == "professor_to_judge"
+                        else "criterion requires professor review"
+                    )
                     review_queue.add_item(
                         (
                             f"{submission.submission_id}:assessment:"
                             f"Q{question.question_no}:{criterion.criterion_id}"
                         ),
                         "assessment_check",
-                        criterion.reason or "criterion requires professor review",
+                        reason,
                         review_db_path,
                     )
-            elif assessment.status == "professor_to_check":
+            if assessment.status == "professor_to_check" and (
+                not criteria_for_review
+                or assessment.evidence.startswith(
+                    "no criteria confirmed on an answered question"
+                )
+            ):
                 review_queue.add_item(
                     (
                         f"{submission.submission_id}:assessment:"
@@ -628,16 +636,31 @@ def run_pipeline(
                 )
             if assessment.status == "professor_to_check":
                 rendered_questions.append(
-                    f"Q{question.question_no}=professor_to_check"
+                    f"Q{question.question_no}=professor_to_check "
+                    f"(confirmed {_format_weight(assessment.confirmed_points)}/"
+                    f"{_format_weight(assessment.available_points)} weight; "
+                    f"open: {', '.join(assessment.open_criteria)})"
+                )
+                evidence_parts.append(
+                    f"Q{question.question_no}: {assessment.evidence}"
+                )
+            elif assessment.status == "rule_checked":
+                if assessment.rule_check_score is None:
+                    raise ValueError("rule-checked questions must include their result")
+                rendered_questions.append(
+                    f"Q{question.question_no}="
+                    f"{_format_weight(assessment.rule_check_score)} "
+                    "(not answered; rule check)"
                 )
                 evidence_parts.append(
                     f"Q{question.question_no}: {assessment.evidence}"
                 )
             else:
                 rendered_questions.append(
-                    f"Q{question.question_no}="
-                    f"{_format_score(assessment.score)}/"
-                    f"{_format_score(question.max_marks)}"
+                    f"Q{question.question_no}=confirmed "
+                    f"{_format_weight(assessment.confirmed_points)}/"
+                    f"{_format_weight(assessment.available_points)} weight; "
+                    f"open: {', '.join(assessment.open_criteria) or 'none'}"
                 )
                 evidence_parts.append(
                     f"Q{question.question_no}: {assessment.evidence}"
@@ -646,7 +669,7 @@ def run_pipeline(
             len(by_question) == len(rubric.questions)
             and all(
                 by_question[question.question_no].status
-                in {"scored", "professor_to_check"}
+                in {"draft", "professor_to_check", "rule_checked"}
                 for question in rubric.questions
             )
         )

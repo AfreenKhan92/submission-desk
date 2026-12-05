@@ -73,11 +73,332 @@ QUESTIONS = [
     },
 ]
 
-CRITERIA = [
-    ("accuracy", "Technical accuracy and correct use of concepts.", 0.4),
-    ("reasoning", "Explanation, evidence, and quality of reasoning.", 0.35),
-    ("clarity", "Organization and clarity of the response.", 0.25),
-]
+RUBRIC_CRITERIA = {
+    1: [
+        {
+            "criterion_id": "q1_relation_components",
+            "description": (
+                "Does the answer state that a relation has attributes "
+                "(columns) and tuples (rows)?"
+            ),
+            "weight": 0.4,
+            "judge": "model",
+            "accepted_phrases": [
+                "attributes and tuples",
+                "columns and rows",
+                "rows described by attributes",
+            ],
+        },
+        {
+            "criterion_id": "q1_tuple_row",
+            "description": (
+                "Does the answer state that a tuple is one row or record "
+                "of values for a relation's attributes?"
+            ),
+            "weight": 0.4,
+            "judge": "model",
+            "accepted_phrases": [
+                "one row",
+                "one record",
+                "row of values",
+                "values for its attributes",
+            ],
+        },
+        {
+            "criterion_id": "q1_clarity",
+            "description": "Professor evaluates the organization and clarity of the response.",
+            "weight": 0.2,
+            "judge": "professor",
+        },
+    ],
+    2: [
+        {
+            "criterion_id": "q2_book_key",
+            "description": (
+                "Does the answer state that Book uses a primary key to identify "
+                "each book record?"
+            ),
+            "weight": 0.18,
+            "judge": "model",
+            "accepted_phrases": [
+                "Book(book_id",
+                "Book primary key",
+                "Book key identifies titles",
+            ],
+        },
+        {
+            "criterion_id": "q2_copy_key",
+            "description": (
+                "Does the answer state that Copy uses a distinct primary key "
+                "for each physical copy?"
+            ),
+            "weight": 0.18,
+            "judge": "model",
+            "accepted_phrases": [
+                "Copy(copy_id",
+                "Copy primary key",
+                "Copy key identifies copies",
+            ],
+        },
+        {
+            "criterion_id": "q2_copy_book_link",
+            "description": (
+                "Does the answer state that Copy refers to Book through "
+                "book_id or a foreign key?"
+            ),
+            "weight": 0.18,
+            "judge": "model",
+            "accepted_phrases": [
+                "book_id as a foreign key",
+                "Copy refers to Book",
+                "linked by book_id",
+            ],
+        },
+        {
+            "criterion_id": "q2_avoid_repetition",
+            "description": (
+                "Does the answer state that storing title details in Book "
+                "avoids repeating them for every copy?"
+            ),
+            "weight": 0.18,
+            "judge": "model",
+            "accepted_phrases": [
+                "avoids repeating title details",
+                "avoid duplication",
+                "track copies independently",
+            ],
+        },
+        {
+            "criterion_id": "q2_reasoning",
+            "description": "Professor evaluates whether the schema and key choices are adequately justified.",
+            "weight": 0.14,
+            "judge": "professor",
+        },
+        {
+            "criterion_id": "q2_clarity",
+            "description": "Professor evaluates the organization and clarity of the response.",
+            "weight": 0.14,
+            "judge": "professor",
+        },
+    ],
+    3: [
+        {
+            "criterion_id": "q3_three_relations",
+            "description": (
+                "Does the answer name Student, Course, and Enrollment "
+                "as separate relations or tables?"
+            ),
+            "weight": 0.25,
+            "judge": "model",
+            "accepted_phrases": [
+                "Student, Course, and Enrollment",
+                "Student table",
+                "Enrollment relation",
+            ],
+        },
+        {
+            "criterion_id": "q3_enrollment_relation",
+            "description": (
+                "Does the answer identify Enrollment as the relation or table "
+                "for enrollment facts?"
+            ),
+            "weight": 0.25,
+            "judge": "model",
+            "accepted_phrases": [
+                "Enrollment table",
+                "Enrollment relation",
+                "enrollment facts",
+            ],
+        },
+        {
+            "criterion_id": "q3_reduce_repetition",
+            "description": (
+                "Does the answer state that separating student, course, and "
+                "enrollment facts reduces repeated data?"
+            ),
+            "weight": 0.25,
+            "judge": "model",
+            "accepted_phrases": [
+                "reduce repeated facts",
+                "avoid repeated facts",
+                "reduce duplication",
+            ],
+        },
+        {
+            "criterion_id": "q3_explanation",
+            "description": "Professor evaluates the explanation of the resulting tables.",
+            "weight": 0.25,
+            "judge": "professor",
+        },
+    ],
+    4: [
+        {
+            "criterion_id": "q4_atomicity",
+            "description": (
+                "Does the answer state that a transaction commits all its "
+                "operations together or rolls them all back?"
+            ),
+            "weight": 0.4,
+            "judge": "model",
+            "accepted_phrases": [
+                "all-or-nothing",
+                "commit together",
+                "roll back together",
+                "succeed as a unit",
+            ],
+        },
+        {
+            "criterion_id": "q4_index_lookup",
+            "description": (
+                "Does the answer state that an index can make a lookup or "
+                "search faster?"
+            ),
+            "weight": 0.4,
+            "judge": "model",
+            "accepted_phrases": [
+                "faster lookup",
+                "speed up searches",
+                "faster search",
+            ],
+        },
+        {
+            "criterion_id": "q4_clarity",
+            "description": "Professor evaluates the organization and clarity of the response.",
+            "weight": 0.2,
+            "judge": "professor",
+        },
+    ],
+}
+
+GOLD_VERDICTS = {
+    "01_regular_portal.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "met",
+    },
+    "02_late_portal.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q3_three_relations": "not_met",
+        "q3_enrollment_relation": "not_met",
+        "q3_reduce_repetition": "met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "03_extension_portal.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "not_met",
+        "q2_avoid_repetition": "not_met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "05_aarya_final_v2.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "met",
+    },
+    "06_skip_q3.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q2_book_key": "not_met",
+        "q2_copy_key": "not_met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "07_similarity_a.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "08_similarity_b.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "09_email_only.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "10_name_in_answer.txt": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "not_met",
+        "q2_avoid_repetition": "not_met",
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+    },
+    "11_photo_ocr.txt": {
+        "q1_relation_components": None,
+        "q1_tuple_row": None,
+        "q2_book_key": None,
+        "q2_copy_key": None,
+        "q2_copy_book_link": None,
+        "q2_avoid_repetition": None,
+        "q3_three_relations": None,
+        "q3_enrollment_relation": None,
+        "q3_reduce_repetition": None,
+        "q4_atomicity": None,
+        "q4_index_lookup": None,
+    },
+}
 
 COURSE_NOTES = """01 | Course notes: Introduction to Databases
 02 | Course: undergraduate introductory database systems.
@@ -313,23 +634,50 @@ def make_students() -> list[dict[str, str]]:
 
 
 def make_rubric() -> dict[str, list[dict[str, Any]]]:
-    """Create three weighted assessment criteria for every assignment question."""
+    """Create concrete model checks and professor-only subjective criteria."""
     return {
         "questions": [
             {
                 "question_no": question["question_no"],
                 "criteria": [
-                    {
-                        "criterion_id": f"q{question['question_no']}_{criterion_id}",
-                        "description": description,
-                        "weight": weight,
-                    }
-                    for criterion_id, description, weight in CRITERIA
+                    dict(criterion)
+                    for criterion in RUBRIC_CRITERIA[question["question_no"]]
                 ],
             }
             for question in QUESTIONS
         ]
     }
+
+
+def make_expected_criteria() -> dict[str, dict[str, dict[str, str | None]]]:
+    """Build criterion gold labels for the ten exported latest sample answers."""
+    expected: dict[str, dict[str, dict[str, str | None]]] = {}
+    for submission in SUBMISSION_ROWS:
+        filename = submission["file"]
+        if filename not in GOLD_VERDICTS:
+            continue
+        low_confidence = (
+            submission.get("ocr_confidence", 1.0) < OCR_CONFIDENCE_THRESHOLD
+        )
+        questions: dict[str, dict[str, str | None]] = {}
+        for question_no, criteria in RUBRIC_CRITERIA.items():
+            answer_available = question_no in submission["answers"]
+            questions[str(question_no)] = {
+                criterion["criterion_id"]: (
+                    None
+                    if (
+                        criterion["judge"] != "model"
+                        or low_confidence
+                        or not answer_available
+                    )
+                    else GOLD_VERDICTS[filename].get(
+                        criterion["criterion_id"]
+                    )
+                )
+                for criterion in criteria
+            }
+        expected[filename] = questions
+    return expected
 
 
 def write_class_list(students: list[dict[str, str]]) -> None:
@@ -507,6 +855,7 @@ def main() -> None:
         SAMPLE_DIR / "expected.json",
         {
             "submissions": expected_submissions,
+            "expected_criteria": make_expected_criteria(),
             "similar_pairs": [
                 ["submissions/07_similarity_a.txt", "submissions/08_similarity_b.txt"]
             ],

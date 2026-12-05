@@ -208,6 +208,268 @@
       "case": "Ambiguous sender matches two students; route to TA"
     }
   ],
+  "expected_criteria": {
+    "01_regular_portal.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "met",
+        "q4_clarity": null
+      }
+    },
+    "02_late_portal.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "not_met",
+        "q3_enrollment_relation": "not_met",
+        "q3_reduce_repetition": "met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "03_extension_portal.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "not_met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "05_aarya_final_v2.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "met",
+        "q4_clarity": null
+      }
+    },
+    "06_skip_q3.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "not_met",
+        "q2_copy_key": "not_met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": null,
+        "q3_enrollment_relation": null,
+        "q3_reduce_repetition": null,
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "07_similarity_a.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "08_similarity_b.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "09_email_only.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "not_met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "10_name_in_answer.txt": {
+      "1": {
+        "q1_relation_components": "met",
+        "q1_tuple_row": "met",
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": "met",
+        "q2_copy_key": "met",
+        "q2_copy_book_link": "not_met",
+        "q2_avoid_repetition": "not_met",
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": "met",
+        "q3_enrollment_relation": "met",
+        "q3_reduce_repetition": "not_met",
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": "met",
+        "q4_index_lookup": "not_met",
+        "q4_clarity": null
+      }
+    },
+    "11_photo_ocr.txt": {
+      "1": {
+        "q1_relation_components": null,
+        "q1_tuple_row": null,
+        "q1_clarity": null
+      },
+      "2": {
+        "q2_book_key": null,
+        "q2_copy_key": null,
+        "q2_copy_book_link": null,
+        "q2_avoid_repetition": null,
+        "q2_reasoning": null,
+        "q2_clarity": null
+      },
+      "3": {
+        "q3_three_relations": null,
+        "q3_enrollment_relation": null,
+        "q3_reduce_repetition": null,
+        "q3_explanation": null
+      },
+      "4": {
+        "q4_atomicity": null,
+        "q4_index_lookup": null,
+        "q4_clarity": null
+      }
+    }
+  },
   "similar_pairs": [
     [
       "submissions/07_similarity_a.txt",

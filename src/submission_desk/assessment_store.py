@@ -33,8 +33,8 @@ class AssessmentCriterionRecord:
     token: str
     question_no: int
     criterion_id: str
-    verdict: Literal["met", "not_met", "unclear"]
-    quote: str
+    verdict: Literal["met", "no_evidence", "unclear"] | None
+    quote: str | None
     pass1: str | None
     pass2: str | None
     status: str
@@ -215,8 +215,8 @@ def _connect_results(db_path: Path | None = None) -> sqlite3.Connection:
             token TEXT NOT NULL,
             question_no INTEGER NOT NULL,
             criterion_id TEXT NOT NULL,
-            verdict TEXT NOT NULL,
-            quote TEXT NOT NULL,
+            verdict TEXT,
+            quote TEXT,
             pass1 TEXT,
             pass2 TEXT,
             status TEXT NOT NULL,
@@ -226,6 +226,45 @@ def _connect_results(db_path: Path | None = None) -> sqlite3.Connection:
         )
         """
     )
+    columns = {
+        row[1]: row[3]
+        for row in connection.execute("PRAGMA table_info(assessment_results)")
+    }
+    if columns.get("verdict") == 1 or columns.get("quote") == 1:
+        with connection:
+            connection.execute(
+                "ALTER TABLE assessment_results RENAME TO assessment_results_old"
+            )
+            connection.execute(
+                """
+                CREATE TABLE assessment_results (
+                    token TEXT NOT NULL,
+                    question_no INTEGER NOT NULL,
+                    criterion_id TEXT NOT NULL,
+                    verdict TEXT,
+                    quote TEXT,
+                    pass1 TEXT,
+                    pass2 TEXT,
+                    status TEXT NOT NULL,
+                    reason TEXT,
+                    answer_hash TEXT NOT NULL,
+                    PRIMARY KEY (token, question_no, criterion_id, answer_hash)
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO assessment_results (
+                    token, question_no, criterion_id, verdict, quote,
+                    pass1, pass2, status, reason, answer_hash
+                )
+                SELECT token, question_no, criterion_id, verdict,
+                       CASE WHEN verdict = 'met' THEN quote ELSE NULL END,
+                       pass1, pass2, status, reason, answer_hash
+                FROM assessment_results_old
+                """
+            )
+            connection.execute("DROP TABLE assessment_results_old")
     return connection
 
 

@@ -28,7 +28,17 @@ def test_class_roster_and_assignment_validate_against_schemas() -> None:
     assert assignment.word_limit == 1500
     assert len(assignment.questions) == 4
     assert len(assignment.rubric.questions) == 4
-    assert all(len(question.criteria) == 3 for question in assignment.rubric.questions)
+    assert [
+        len(question.criteria) for question in assignment.rubric.questions
+    ] == [3, 6, 4, 3]
+    for question in assignment.rubric.questions:
+        for criterion in question.criteria:
+            if criterion.judge == "model":
+                assert criterion.description.startswith("Does the answer")
+                assert 2 <= len(criterion.accepted_phrases) <= 4
+            else:
+                assert criterion.judge == "professor"
+                assert criterion.accepted_phrases == []
 
 
 def test_submission_files_and_questions_are_complete() -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field as PydanticField, model_validator
 
 from submission_desk.states import State
 
@@ -62,6 +62,8 @@ class RubricCriterion(BaseModel):
     criterion_id: str
     description: str
     weight: float
+    judge: Literal["model", "professor"] = "model"
+    accepted_phrases: list[str] = PydanticField(default_factory=list)
 
 
 class QuestionRubric(BaseModel):

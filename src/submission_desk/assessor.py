@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from submission_desk import assessment_store, blind_view, llm_client
 from submission_desk.rubric import (
@@ -17,27 +17,50 @@ from submission_desk.rubric import (
     DEFAULT_ASSIGNMENT_PATH,
     RubricQuestion,
     load_rubric,
-    score_question,
+    summarize_question,
 )
 from submission_desk.schemas import BlindAnswer
 
 MAX_PROMPT_WORDS = 400
 MAX_RETRIEVED_PARAGRAPHS = 3
-ASSESSOR_SYSTEM_PROMPT = (
-    "Judge only whether the answer supports the single criterion. Use met "
-    "when the criterion is clearly satisfied, not_met when it is clearly "
-    "not satisfied, and unclear when the evidence is insufficient or mixed. "
-    "For met, quote exact evidence from the answer. Never assign marks."
-)
+ASSESSOR_SYSTEM_PROMPT = """Judge only whether the answer supports the one criterion.
+Use met only when it is clearly satisfied; otherwise use not_met. For met, quote
+exact evidence from the answer. The application converts not_met to no_evidence
+for professor review. Never assign marks.
+
+Fictional examples:
+Question: What does a glim leaf do?
+Criterion: Does it say the leaf stores dew in its center?
+Accepted key phrases: stores dew; dew in its center
+Answer: The glim leaf keeps dew in its center.
+Output: {"verdict":"met","quote":"keeps dew in its center"}
+
+Question: What helps a narl seed sprout?
+Criterion: Does it say the seed needs moonlight to sprout?
+Accepted key phrases: needs moonlight; moonlight to sprout
+Answer: A narl seed sprouts after warm rain.
+Output: {"verdict":"not_met","quote":null}"""
+
+ACCEPTED_PHRASE_REASON = "accepted phrase found"
+PHRASE_NEGATORS = {"not", "no", "never", "without"}
+MAX_PHRASE_GAP = 2
 
 
 class CriterionJudgment(BaseModel):
-    """Strict model output; marks are deliberately absent."""
+    """Strict model output; application verdicts never expose not_met."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    verdict: Literal["met", "not_met", "unclear"]
-    quote: str
+    verdict: Literal["met", "not_met"]
+    quote: str | None = None
+
+    @model_validator(mode="after")
+    def met_requires_quote(self) -> CriterionJudgment:
+        if self.verdict == "met" and (
+            self.quote is None or not self.quote.strip()
+        ):
+            raise ValueError("a met verdict requires a non-empty quote")
+        return self
 
 
 @dataclass(frozen=True)
@@ -47,8 +70,9 @@ class CriterionResult:
     token: str
     question_no: int
     criterion_id: str
-    verdict: Literal["met", "not_met", "unclear"]
-    quote: str
+    judge: Literal["model", "professor"]
+    verdict: Literal["met", "no_evidence", "unclear"] | None
+    quote: str | None
     pass1: str | None
     pass2: str | None
     status: str
@@ -58,11 +82,14 @@ class CriterionResult:
 
 @dataclass(frozen=True)
 class QuestionAssessment:
-    """A draft question score or an explicit professor-review flag."""
+    """Confirmed rubric weight, open criteria, or a deterministic rule result."""
 
     question_no: int
-    score: float | None
-    status: Literal["scored", "professor_to_check"]
+    status: Literal["draft", "professor_to_check", "rule_checked"]
+    confirmed_points: float
+    available_points: float
+    open_criteria: tuple[str, ...]
+    rule_check_score: float | None
     evidence: str
     criteria: tuple[CriterionResult, ...] = ()
 
@@ -74,6 +101,89 @@ def _normalized_quote(text: str) -> str:
 def _quote_is_found(quote: str, answer_text: str) -> bool:
     normalized_quote = _normalized_quote(quote)
     return bool(normalized_quote) and normalized_quote in _normalized_quote(answer_text)
+
+
+def _stem_word(word: str) -> str:
+    """Apply conservative plural and inflection reductions for phrase matching."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 5 and word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 5 and word.endswith("ing"):
+        stem = word[:-3]
+        if len(stem) > 2 and stem[-1] == stem[-2]:
+            stem = stem[:-1]
+        return stem
+    if len(word) > 4 and word.endswith("ed"):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _stemmed_tokens(text: str) -> list[str]:
+    return [
+        _stem_word(word.casefold())
+        for word in re.findall(r"\b\w+\b", text)
+    ]
+
+
+def _phrase_span(answer_text: str, accepted_phrase: str) -> tuple[int, int] | None:
+    """Find a stemmed phrase's source span, allowing short parenthetical inserts."""
+    token_matches = list(re.finditer(r"\b\w+\b", answer_text))
+    answer_tokens = [_stem_word(match.group().casefold()) for match in token_matches]
+    phrase_tokens = _stemmed_tokens(accepted_phrase)
+    if not phrase_tokens:
+        return None
+    for start, token in enumerate(answer_tokens):
+        if token != phrase_tokens[0]:
+            continue
+        position = start
+        for phrase_token in phrase_tokens[1:]:
+            next_position = next(
+                (
+                    candidate
+                    for candidate in range(position + 1, position + MAX_PHRASE_GAP + 2)
+                    if candidate < len(answer_tokens)
+                    and answer_tokens[candidate] == phrase_token
+                ),
+                None,
+            )
+            if next_position is None:
+                break
+            position = next_position
+        else:
+            return token_matches[start].start(), token_matches[position].end()
+    return None
+
+
+def _phrase_match(
+    answer_text: str, accepted_phrases: list[str]
+) -> tuple[str, str] | None:
+    """Return accepted wording and its exact answer span unless locally negated."""
+    token_matches = list(re.finditer(r"\b\w+\b", answer_text))
+    for phrase in accepted_phrases:
+        span = _phrase_span(answer_text, phrase)
+        if span is None:
+            continue
+        start = next(
+            index
+            for index, match in enumerate(token_matches)
+            if match.start() == span[0]
+        )
+        end = next(
+            index
+            for index, match in enumerate(token_matches)
+            if match.end() == span[1]
+        )
+        nearby_tokens = {
+            match.group().casefold()
+            for match in token_matches[max(0, start - 5) : end + 1]
+        }
+        if nearby_tokens & PHRASE_NEGATORS:
+            continue
+        return phrase, answer_text[span[0] : span[1]]
+    return None
 
 
 def retrieve_paragraphs(
@@ -105,21 +215,21 @@ def retrieve_paragraphs(
             item[0],
         ),
     )
-    return [
-        paragraph
-        for _, paragraph in ranked[:MAX_RETRIEVED_PARAGRAPHS]
-    ]
+    return [paragraph for _, paragraph in ranked[:MAX_RETRIEVED_PARAGRAPHS]]
 
 
 def _prompt(
     question_text: str,
     criterion_text: str,
+    accepted_phrases: list[str],
     paragraphs: list[str],
 ) -> str:
     answer = "\n\n".join(paragraphs)
+    phrase_hints = "; ".join(accepted_phrases)
     return (
         f"Question:\n{question_text}\n\n"
-        f"Criterion:\n{criterion_text}\n\n"
+        f"Criterion:\n{criterion_text}\n"
+        f"Accepted key phrases (hints, not required wording): {phrase_hints}\n\n"
         f"Answer:\n{answer}"
     )
 
@@ -146,23 +256,35 @@ def _criterion_result(
     question_no: int,
     criterion: Criterion,
     answer_text: str,
-    verdict: Literal["met", "not_met", "unclear"],
-    quote: str,
+    verdict: Literal["met", "no_evidence", "unclear"] | None,
+    quote: str | None,
     pass1: str | None,
     pass2: str | None,
     reason: str | None,
     assessment_db_path: Path | None,
+    *,
+    status: str | None = None,
 ) -> CriterionResult:
     answer_hash = hashlib.sha256(answer_text.encode("utf-8")).hexdigest()
+    stored_quote = quote if verdict == "met" else None
+    result_status = status or (
+        "professor_to_check"
+        if verdict in {"no_evidence", "unclear"}
+        or (verdict is None and criterion.judge == "model")
+        else "professor_to_judge"
+        if verdict is None
+        else "assessed"
+    )
     result = CriterionResult(
         token=token,
         question_no=question_no,
         criterion_id=criterion.criterion_id,
+        judge=criterion.judge,
         verdict=verdict,
-        quote=quote,
+        quote=stored_quote,
         pass1=pass1,
         pass2=pass2,
-        status="professor_to_check" if verdict == "unclear" else "assessed",
+        status=result_status,
         reason=reason,
         answer_hash=answer_hash,
     )
@@ -205,6 +327,7 @@ def _cached_result(
         token=cached.token,
         question_no=cached.question_no,
         criterion_id=cached.criterion_id,
+        judge=criterion.judge,
         verdict=cached.verdict,
         quote=cached.quote,
         pass1=cached.pass1,
@@ -224,7 +347,9 @@ def assess_criterion(
     question_text: str | None = None,
     assessment_db_path: Path | None = None,
 ) -> CriterionResult:
-    """Assess one criterion twice without exposing submission identity metadata."""
+    """Assess one model-judged criterion twice without identity metadata."""
+    if criterion.judge != "model":
+        raise ValueError("professor-judged criteria cannot be sent to the model")
     if question_text is None:
         question_text = next(
             (
@@ -236,16 +361,46 @@ def assess_criterion(
         )
         if question_text is None:
             raise ValueError(f"question {question_no} is missing from the rubric")
+
+    phrase_match = _phrase_match(answer_text, criterion.accepted_phrases)
+    if phrase_match is not None:
+        _, matched_text = phrase_match
+        return _criterion_result(
+            token,
+            question_no,
+            criterion,
+            answer_text,
+            "met",
+            matched_text,
+            None,
+            None,
+            ACCEPTED_PHRASE_REASON,
+            assessment_db_path,
+        )
+
     cached = _cached_result(
         token, question_no, criterion, answer_text, assessment_db_path
     )
-    if cached is not None:
+    if (
+        cached is not None
+        and cached.reason not in {
+            ACCEPTED_PHRASE_REASON,
+            "no accepted key phrase found",
+        }
+        and cached.verdict in {"met", "no_evidence", "unclear"}
+        and cached.pass1 != "not_met"
+        and cached.pass2 != "not_met"
+    ):
         return cached
 
-    answer_hash = hashlib.sha256(answer_text.encode("utf-8")).hexdigest()
     paragraphs = retrieve_paragraphs(answer_text, criterion.description)
     first, first_error = _request_pass(
-        _prompt(question_text, criterion.description, paragraphs)
+        _prompt(
+            question_text,
+            criterion.description,
+            criterion.accepted_phrases,
+            paragraphs,
+        )
     )
     if first is None:
         return _criterion_result(
@@ -254,26 +409,34 @@ def assess_criterion(
             criterion,
             answer_text,
             "unclear",
-            "",
             None,
+            "invalid",
             None,
             f"pass 1 failed after retry: {first_error}",
             assessment_db_path,
         )
 
-    first_verdict = first.verdict
+    first_verdict: Literal["met", "no_evidence", "invalid"]
     first_reason: str | None = None
-    if first.verdict == "met" and not _quote_is_found(first.quote, answer_text):
-        first_verdict = "unclear"
+    if first.verdict == "not_met":
+        first_verdict = "no_evidence"
+    elif first.quote is None or not _quote_is_found(first.quote, answer_text):
+        first_verdict = "invalid"
         first_reason = "quote not found in answer"
+    else:
+        first_verdict = "met"
 
     reworded_criterion = (
         "Determine whether the answer demonstrates this requirement: "
         f"{criterion.description}"
     )
-    second_paragraphs = list(reversed(paragraphs))
     second, second_error = _request_pass(
-        _prompt(question_text, reworded_criterion, second_paragraphs)
+        _prompt(
+            question_text,
+            reworded_criterion,
+            criterion.accepted_phrases,
+            list(reversed(paragraphs)),
+        )
     )
     if second is None:
         return _criterion_result(
@@ -282,36 +445,45 @@ def assess_criterion(
             criterion,
             answer_text,
             "unclear",
-            first.quote if first_reason is None else "",
-            first_verdict,
             None,
+            first_verdict,
+            "invalid",
             first_reason or f"pass 2 failed after retry: {second_error}",
             assessment_db_path,
         )
 
-    second_verdict = second.verdict
+    second_verdict: Literal["met", "no_evidence", "invalid"]
     second_reason: str | None = None
-    if second.verdict == "met" and not _quote_is_found(second.quote, answer_text):
-        second_verdict = "unclear"
+    if second.verdict == "not_met":
+        second_verdict = "no_evidence"
+    elif second.quote is None or not _quote_is_found(second.quote, answer_text):
+        second_verdict = "invalid"
         second_reason = "quote not found in answer"
+    else:
+        second_verdict = "met"
 
     reasons = list(
         dict.fromkeys(reason for reason in (first_reason, second_reason) if reason)
     )
-    if first_verdict == "unclear" or second_verdict == "unclear":
-        verdict: Literal["met", "not_met", "unclear"] = "unclear"
+    if "invalid" in {first_verdict, second_verdict}:
+        verdict: Literal["met", "no_evidence", "unclear"] = "unclear"
         if not reasons:
-            reasons.append("one or both passes were unclear")
+            reasons.append("invalid model output")
     elif first_verdict != second_verdict:
         verdict = "unclear"
         reasons.append("two-pass disagreement")
+    elif first_verdict == "no_evidence":
+        verdict = "no_evidence"
+        reasons.append("model returned not_met; professor to check")
     else:
-        verdict = first_verdict
-    quote = ""
-    if first_reason is None and _quote_is_found(first.quote, answer_text):
-        quote = first.quote
-    elif second_reason is None and _quote_is_found(second.quote, answer_text):
-        quote = second.quote
+        verdict = "met"
+    quote = (
+        first.quote
+        if verdict == "met"
+        else second.quote
+        if verdict == "met"
+        else None
+    )
     return _criterion_result(
         token,
         question_no,
@@ -326,6 +498,31 @@ def assess_criterion(
     )
 
 
+def _non_model_result(
+    token: str,
+    question: RubricQuestion,
+    criterion: Criterion,
+    answer_text: str,
+    assessment_db_path: Path | None,
+    *,
+    status: str,
+    reason: str | None = None,
+) -> CriterionResult:
+    return _criterion_result(
+        token,
+        question.question_no,
+        criterion,
+        answer_text,
+        None,
+        None,
+        None,
+        None,
+        reason,
+        assessment_db_path,
+        status=status,
+    )
+
+
 def assess_question(
     token: str,
     question: RubricQuestion,
@@ -335,56 +532,107 @@ def assess_question(
 ) -> QuestionAssessment:
     """Assess one blind answer or return a deterministic review-gated result."""
     if answer is None or answer.status in {"unknown", "unreadable"}:
+        answer_text = answer.answer_text if answer is not None else ""
+        reason = "question answer is unknown or unreadable"
+        criteria = tuple(
+            _non_model_result(
+                token,
+                question,
+                criterion,
+                answer_text,
+                assessment_db_path,
+                status=(
+                    "professor_to_judge"
+                    if criterion.judge == "professor"
+                    else "professor_to_check"
+                ),
+                reason=reason,
+            )
+            for criterion in question.criteria
+        )
         return QuestionAssessment(
             question_no=question.question_no,
-            score=None,
             status="professor_to_check",
-            evidence="question answer is unknown or unreadable",
+            confirmed_points=0,
+            available_points=sum(
+                c.weight for c in question.criteria if c.judge == "model"
+            ),
+            open_criteria=tuple(c.criterion_id for c in question.criteria),
+            rule_check_score=None,
+            evidence=reason,
+            criteria=criteria,
         )
     if answer.status == "not_answered":
         return QuestionAssessment(
             question_no=question.question_no,
-            score=0,
-            status="scored",
+            status="rule_checked",
+            confirmed_points=0,
+            available_points=sum(
+                c.weight for c in question.criteria if c.judge == "model"
+            ),
+            open_criteria=(),
+            rule_check_score=0,
             evidence="question not answered (rule check)",
         )
 
-    results = tuple(
-        assess_criterion(
-            token,
-            question.question_no,
-            criterion,
-            answer.answer_text,
-            question_text=question.question_text,
-            assessment_db_path=assessment_db_path,
-        )
-        for criterion in question.criteria
+    results: list[CriterionResult] = []
+    for criterion in question.criteria:
+        if criterion.judge == "professor":
+            results.append(
+                _non_model_result(
+                    token,
+                    question,
+                    criterion,
+                    answer.answer_text,
+                    assessment_db_path,
+                    status="professor_to_judge",
+                )
+            )
+        else:
+            results.append(
+                assess_criterion(
+                    token,
+                    question.question_no,
+                    criterion,
+                    answer.answer_text,
+                    question_text=question.question_text,
+                    assessment_db_path=assessment_db_path,
+                )
+            )
+    criteria = tuple(results)
+    automatic = [result for result in criteria if result.judge == "model"]
+    draft = summarize_question(question, criteria)
+    all_unconfirmed = bool(automatic) and all(
+        result.verdict == "no_evidence" for result in automatic
     )
-    score = score_question(question, results)
-    if score is None:
-        evidence = "; ".join(
-            f"{result.criterion_id}: {result.reason or 'unclear'}"
-            for result in results
-            if result.verdict == "unclear"
-        )
-        return QuestionAssessment(
-            question_no=question.question_no,
-            score=None,
-            status="professor_to_check",
-            evidence=evidence,
-            criteria=results,
-        )
-    evidence = "; ".join(
+    status: Literal["draft", "professor_to_check"] = (
+        "professor_to_check"
+        if all_unconfirmed
+        or any(result.verdict == "unclear" for result in automatic)
+        else "draft"
+    )
+    evidence_parts = [
         f"{result.criterion_id}={result.verdict}"
         + (f' "{result.quote}"' if result.quote else "")
-        for result in results
+        + (f" ({result.reason})" if result.reason else "")
+        for result in automatic
+    ]
+    evidence_parts.extend(
+        f"{result.criterion_id}=professor to judge"
+        for result in criteria
+        if result.judge == "professor"
     )
+    if all_unconfirmed:
+        evidence_parts.insert(0, "no criteria confirmed on an answered question")
     return QuestionAssessment(
         question_no=question.question_no,
-        score=score,
-        status="scored",
-        evidence=evidence,
-        criteria=results,
+        status=status,
+        confirmed_points=draft.confirmed_points,
+        available_points=draft.available_points,
+        open_criteria=draft.open_criteria,
+        rule_check_score=None,
+        evidence="; ".join(evidence_parts),
+        criteria=criteria,
     )
 
 
