@@ -299,18 +299,18 @@ def run_pipeline(
     trace_lines: list[str] = []
     results: list[PipelineItem] = []
 
+    existing_matched_ids = {
+        saved.student_id.value
+        for saved in identity_store.list_workflow_submissions(identity_db_path)
+        if saved.student_id.value is not None
+    }
+    ingested_entries: list[
+        tuple[Path, Submission | None, str, Identifiers | None, MatchResult | None]
+    ] = []
+    batch_auto_matched_ids: set[str] = set()
+
     for meta_path in meta_paths:
-        current_step = "intake"
-        submission: Submission | None = None
         filename = meta_path.name.removesuffix(".meta.json")
-        fallback_hashes: list[str] | None = None
-        fallback_message_id: str | None = None
-        match_result = MatchResult(
-            status="unknown",
-            candidates=[],
-            method="none",
-            evidence="Matching was not reached.",
-        )
         try:
             submission = ingest(meta_path)
             filename = Path(submission.files[0].path).name
@@ -318,6 +318,62 @@ def run_pipeline(
             _register_submission(
                 submission, submission_db_path, identity_db_path
             )
+            identifiers = Identifiers(
+                raw_identifier=submission.raw_identifier,
+                email=submission.email,
+                header_roll=submission.header_roll,
+            )
+            initial_match = match_student(identifiers, class_list)
+            if (
+                initial_match.status == "matched"
+                and initial_match.matched_student_id is not None
+            ):
+                batch_auto_matched_ids.add(initial_match.matched_student_id)
+            ingested_entries.append(
+                (meta_path, submission, filename, identifiers, initial_match)
+            )
+        except Exception as error:
+            fallback_submission, fallback_hashes, fallback_message_id = (
+                _fallback_submission(meta_path)
+            )
+            try:
+                filename = submission_path_for_meta(meta_path).name
+            except (FileNotFoundError, ValueError):
+                filename = meta_path.name
+            fallback_submission.assignment_deadline = assignment.deadline
+            results.append(
+                _stuck_result(
+                    fallback_submission,
+                    MatchResult(
+                        status="unknown",
+                        candidates=[],
+                        method="none",
+                        evidence="Matching was not reached.",
+                    ),
+                    error,
+                    "intake",
+                    identity_db_path,
+                    review_db_path,
+                    submission_db_path,
+                    audit_db_path,
+                    filename,
+                    trace_lines,
+                    fallback_hashes,
+                    fallback_message_id,
+                )
+            )
+
+    auto_matched_ids = existing_matched_ids | batch_auto_matched_ids
+
+    for meta_path, submission, filename, identifiers, initial_match in ingested_entries:
+        assert submission is not None
+        assert identifiers is not None
+        assert initial_match is not None
+        current_step = "intake"
+        fallback_hashes: list[str] | None = None
+        fallback_message_id: str | None = None
+        match_result = initial_match
+        try:
             trace_lines.append(
                 _trace_line(
                     submission.submission_id,
@@ -333,12 +389,12 @@ def run_pipeline(
             )
 
             current_step = "matcher"
-            identifiers = Identifiers(
-                raw_identifier=submission.raw_identifier,
-                email=submission.email,
-                header_roll=submission.header_roll,
-            )
-            match_result = match_student(identifiers, class_list)
+            if initial_match.status != "matched":
+                match_result = match_student(
+                    identifiers,
+                    class_list,
+                    excluded_name_student_ids=auto_matched_ids,
+                )
             if match_result.status == "matched":
                 student_id = match_result.matched_student_id
                 if student_id is None:

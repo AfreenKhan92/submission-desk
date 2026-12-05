@@ -6,7 +6,7 @@ import re
 from difflib import SequenceMatcher
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Sequence
+from typing import Collection, Literal, Sequence
 
 from pydantic import BaseModel
 
@@ -39,7 +39,7 @@ HEADER_ROLL_PATTERN = re.compile(
     r"[A-Za-z]{2,5}\d{2}\d{2,3}"
     r")(?![A-Za-z0-9])"
 )
-NAME_THRESHOLD = 0.35
+MAX_SELF_DECLARED_CANDIDATES = 3
 
 
 class Identifiers(BaseModel):
@@ -116,38 +116,64 @@ def _roll_matches(
     ]
 
 
+def _token_matches(sender_token: str, roster_token: str) -> bool:
+    """Match an exact token or a single-letter initial against a roster token."""
+    return sender_token == roster_token or (
+        len(sender_token) == 1 and roster_token.startswith(sender_token)
+    )
+
+
 def _name_candidates(
-    raw_value: str | None, class_list: Sequence[Student]
+    raw_value: str | None,
+    class_list: Sequence[Student],
+    excluded_student_ids: Collection[str] = (),
 ) -> list[MatchCandidate]:
-    """Rank roster candidates by punctuation-insensitive name similarity."""
+    """Return strict first/last-token name candidates, excluding matched students."""
     if not raw_value or "@" in raw_value:
         return []
-    key = _name_key(raw_value)
-    if not key:
+    sender_tokens = re.findall(r"[a-z0-9]+", raw_value.casefold())
+    if not sender_tokens:
         return []
-    ranked = sorted(
-        (
-            MatchCandidate(
-                student_id=student.student_id,
-                score=SequenceMatcher(
-                    None, key, _name_key(student.name)
-                ).ratio(),
-                evidence=(
-                    f"name candidate similarity for {raw_value!r} "
-                    f"against {student.name!r}"
-                ),
+    key = _name_key(raw_value)
+    excluded = set(excluded_student_ids)
+    matches: list[MatchCandidate] = []
+    for student in class_list:
+        if student.student_id in excluded:
+            continue
+        roster_tokens = re.findall(r"[a-z0-9]+", student.name.casefold())
+        if not roster_tokens:
+            continue
+        if len(sender_tokens) == 1:
+            matched = roster_tokens[0] == sender_tokens[0]
+        else:
+            matched = (
+                _token_matches(sender_tokens[0], roster_tokens[0])
+                and _token_matches(sender_tokens[-1], roster_tokens[-1])
             )
-            for student in class_list
-        ),
+        if matched:
+            matches.append(
+                MatchCandidate(
+                    student_id=student.student_id,
+                    score=SequenceMatcher(
+                        None, key, _name_key(student.name)
+                    ).ratio(),
+                    evidence=(
+                        f"name candidate similarity for {raw_value!r} "
+                        f"against {student.name!r}"
+                    ),
+                )
+            )
+    return sorted(
+        matches,
         key=lambda candidate: (-candidate.score, candidate.student_id),
     )
-    return [
-        candidate for candidate in ranked if candidate.score >= NAME_THRESHOLD
-    ]
 
 
 def match_student(
-    identifiers: Identifiers, class_list: Sequence[Student]
+    identifiers: Identifiers,
+    class_list: Sequence[Student],
+    *,
+    excluded_name_student_ids: Collection[str] = (),
 ) -> MatchResult:
     """Resolve verified exact matches; self-declared hints produce candidates only."""
     raw_value = (
@@ -242,10 +268,16 @@ def match_student(
                 ),
             )
         )
-    for candidate in _name_candidates(raw_value, class_list):
+    for candidate in _name_candidates(
+        raw_value, class_list, excluded_name_student_ids
+    ):
         if candidate.student_id not in seen_ids:
             seen_ids.add(candidate.student_id)
             self_declared_candidates.append(candidate)
+
+    self_declared_candidates = self_declared_candidates[
+        :MAX_SELF_DECLARED_CANDIDATES
+    ]
 
     if self_declared_candidates:
         if header_roll_matches:

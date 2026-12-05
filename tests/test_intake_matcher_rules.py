@@ -904,6 +904,59 @@ def test_disputed_channels_unverified_email_and_resubmission_queue_deadline_deci
     assert any("rule 2.4" in row[1] and "v2, 10% late" in row[1] for row in deadline_rows)
 
 
+def test_tightened_match_candidates_rules_and_cap() -> None:
+    """Self-declared matching uses strict token matches, cap=3, and excludes auto-matched."""
+    roster = [
+        Student(student_id="CSE/22/009", name="Rahul Saha", gender="", roll="CSE/22/009", email="r@stu.edu"),
+        Student(student_id="CSE/22/010", name="Farhan Ali", gender="", roll="CSE/22/010", email="f@stu.edu"),
+        Student(student_id="CSE/22/015", name="Imran Hossain", gender="", roll="CSE/22/015", email="i@stu.edu"),
+        Student(student_id="CSE/22/016", name="Tanvi Chatterjee", gender="", roll="CSE/22/016", email="tc@stu.edu"),
+        Student(student_id="CSE/22/022", name="Manish Yadav", gender="", roll="CSE/22/022", email="m@stu.edu"),
+        Student(student_id="CSE/22/026", name="Pritam Kundu", gender="", roll="CSE/22/026", email="p@stu.edu"),
+        Student(student_id="CSE/22/028", name="Tanvi Kar", gender="", roll="CSE/22/028", email="tk@stu.edu"),
+        Student(student_id="CSE/22/031", name="Tanvi Sen", gender="", roll="CSE/22/031", email="ts@stu.edu"),
+        Student(student_id="CSE/22/032", name="Tanvi Roy", gender="", roll="CSE/22/032", email="tr@stu.edu"),
+    ]
+
+    tanvi = match_student(
+        Identifiers(
+            raw_identifier=Field[str](value="Tanvi", evidence="WhatsApp sender: Tanvi", source="sender_header"),
+            header_roll=Field[str](value="CSE/22/016", evidence="Tanvi Chatterjee CSE/22/016", source="submission_header"),
+        ),
+        roster,
+        excluded_name_student_ids={"CSE/22/031", "CSE/22/032"},
+    )
+    assert [c.student_id for c in tanvi.candidates] == ["CSE/22/016", "CSE/22/028"]
+    for unwanted in ("CSE/22/010", "CSE/22/015", "CSE/22/022", "CSE/22/026"):
+        assert unwanted not in [c.student_id for c in tanvi.candidates]
+
+    # Capped at 3 even if 4 match
+    capped = match_student(
+        Identifiers(
+            raw_identifier=Field[str](value="Tanvi", evidence="WhatsApp sender: Tanvi", source="sender_header"),
+        ),
+        roster,
+    )
+    assert len(capped.candidates) == 3
+
+    # Excluded auto-matched student still appears if matched by header_roll
+    header_override = match_student(
+        Identifiers(
+            raw_identifier=Field[str](value="Tanvi", evidence="WhatsApp sender: Tanvi", source="sender_header"),
+            header_roll=Field[str](value="CSE/22/031", evidence="Tanvi Sen CSE/22/031", source="submission_header"),
+        ),
+        roster,
+        excluded_name_student_ids={"CSE/22/031"},
+    )
+    assert header_override.candidates[0].student_id == "CSE/22/031"
+    assert len(header_override.candidates) == 3
+    assert set(c.student_id for c in header_override.candidates) == {
+        "CSE/22/031",
+        "CSE/22/028",
+        "CSE/22/032",
+    }
+
+
 def test_pipeline_modules_never_reference_expected_json() -> None:
     """Runtime intake, matching, rules, and orchestration avoid grading truth."""
     module_dir = ROOT / "src" / "submission_desk"
