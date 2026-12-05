@@ -123,6 +123,7 @@ def _run_grade(
         database_dir = Path(directory)
         results = run_pipeline(
             sample_dir,
+            assess_limit=0,
             identity_db_path=database_dir / "identity.sqlite3",
             submission_db_path=database_dir / "submissions.sqlite3",
             assessment_db_path=database_dir / "assessment.sqlite3",

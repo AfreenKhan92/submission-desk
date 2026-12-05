@@ -108,7 +108,7 @@ def main() -> int:
             "trace_path": db_dir / "trace.log",
         }
         with redirect_stdout(io.StringIO()):
-            results = run_pipeline(sample_dir, **paths)
+            results = run_pipeline(sample_dir, assess_limit=0, **paths)
 
         assessment_path = paths["assessment_db_path"]
         database_bytes = assessment_path.read_bytes()

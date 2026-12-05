@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-ReviewKind = Literal["match", "help_question", "stuck", "scrub_check"]
+ReviewKind = Literal[
+    "match", "help_question", "stuck", "scrub_check", "assessment_check"
+]
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "review_queue.sqlite3"
 
 
@@ -21,7 +23,10 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS review_queue (
             item_id TEXT PRIMARY KEY,
             kind TEXT NOT NULL CHECK (
-                kind IN ('match', 'help_question', 'stuck', 'scrub_check')
+                kind IN (
+                    'match', 'help_question', 'stuck', 'scrub_check',
+                    'assessment_check'
+                )
             ),
             reason TEXT NOT NULL,
             created_at TEXT NOT NULL,
@@ -33,7 +38,9 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     row = connection.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_queue'"
     ).fetchone()
-    if row is not None and "scrub_check" not in row[0]:
+    if row is not None and (
+        "scrub_check" not in row[0] or "assessment_check" not in row[0]
+    ):
         connection.execute("ALTER TABLE review_queue RENAME TO review_queue_legacy")
         connection.execute(create_table_sql.replace("IF NOT EXISTS ", ""))
         connection.execute(

@@ -113,7 +113,7 @@ def test_pipeline_is_idempotent_routes_ambiguous_match_and_versions(
 ) -> None:
     """A rerun adds no duplicate intake rows and does not auto-link a name."""
     paths = _db_paths(tmp_path)
-    first = run_pipeline(SAMPLE_DIR, **paths)
+    first = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
     capsys.readouterr()
 
     ambiguous = next(
@@ -150,7 +150,7 @@ def test_pipeline_is_idempotent_routes_ambiguous_match_and_versions(
     )
     assert submission_count(paths["submission_db_path"]) == 12
 
-    second = run_pipeline(SAMPLE_DIR, **paths)
+    second = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
     capsys.readouterr()
     assert len(second) == 12
     assert submission_count(paths["submission_db_path"]) == 12
@@ -218,7 +218,7 @@ def test_resolve_match_records_human_evidence_and_advances_state(
 ) -> None:
     """A TA resolution is persisted as evidence before moving to assessment."""
     paths = _db_paths(tmp_path)
-    results = run_pipeline(SAMPLE_DIR, **paths)
+    results = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
     capsys.readouterr()
     ambiguous = next(
         item for item in results if item.match.status == "ambiguous"
@@ -266,7 +266,7 @@ def test_late_ambiguous_submission_recomputes_after_human_resolution(
     meta_path.write_text(json.dumps(metadata), encoding="utf-8")
     paths = _db_paths(tmp_path)
 
-    results = run_pipeline(sample_dir, **paths)
+    results = run_pipeline(sample_dir, assess_limit=0, **paths)
     capsys.readouterr()
     unresolved = results[0].submission
     assert unresolved.state == State.NEEDS_MATCHING
@@ -337,7 +337,7 @@ def test_corrupt_metadata_is_parked_in_stuck_without_crashing(
     (submissions_dir / "broken.meta.json").write_text("{", encoding="utf-8")
     paths = _db_paths(tmp_path)
 
-    results = run_pipeline(sample_dir, **paths)
+    results = run_pipeline(sample_dir, assess_limit=0, **paths)
     capsys.readouterr()
 
     assert len(results) == 1

@@ -48,6 +48,16 @@ Run the isolated blind-export and identity-leak checks with:
 python scripts/grade_blind.py
 ```
 
+Run bounded draft assessment with the local Ollama model using:
+
+```powershell
+python scripts/run_pipeline.py --assess-limit 3
+```
+
+Omit `--assess-limit` to assess every exported, unflagged submission. The
+Assessor creates drafts only; unclear criteria require professor review, and
+the professor's later approval remains a separate workflow step.
+
 ## Limits
 
 Deterministic scrubbing cannot guarantee anonymity. Writing style, gendered

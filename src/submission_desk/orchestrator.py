@@ -15,6 +15,7 @@ from submission_desk import (
     review_queue,
     submission_store,
 )
+from submission_desk.assessor import assess_token
 from submission_desk.blind_export import (
     export_to_blind_store,
     split_answer_text,
@@ -33,6 +34,7 @@ from submission_desk.rules import (
     within_word_limit,
 )
 from submission_desk.schemas import Assignment, Field, Student, Submission
+from submission_desk.rubric import load_rubric
 from submission_desk.states import State, transition
 
 
@@ -100,6 +102,13 @@ def _trace_line(
         f"{submission_id[:8]} {safe_filename} | {step} | {result} "
         f"| evidence: {safe_evidence}"
     )
+
+
+def _format_score(score: float | None) -> str:
+    """Render a computed score without unnecessary trailing zeroes."""
+    if score is None:
+        return "professor_to_check"
+    return f"{score:.2f}".rstrip("0").rstrip(".")
 
 
 def _fallback_submission(meta_path: Path) -> tuple[Submission, list[str], str]:
@@ -237,10 +246,14 @@ def run_pipeline(
     review_db_path: Path | None = None,
     audit_db_path: Path | None = None,
     trace_path: Path | None = None,
+    assess_limit: int | None = None,
 ) -> list[PipelineItem]:
-    """Run each sample item through intake, matching, and deterministic checks."""
+    """Run intake, matching, blind export, and optional bounded draft assessment."""
     sample_dir = Path(sample_dir)
+    if assess_limit is not None and assess_limit < 0:
+        raise ValueError("assess_limit must be zero or a positive integer")
     assignment = _read_assignment(sample_dir)
+    rubric = load_rubric(sample_dir / "assignment.json")
     class_list = _read_class_list(sample_dir, identity_db_path)
     extensions = _read_extensions(sample_dir)
     identity_store.replace_extension_grants(extensions, identity_db_path)
@@ -462,6 +475,7 @@ def run_pipeline(
     course_notes_path = sample_dir / "course_notes.md"
     if course_notes_path.is_file():
         course_materials.append(course_notes_path.read_text(encoding="utf-8"))
+    exported_tokens: list[tuple[int, str]] = []
     for result_index, result in enumerate(results):
         version_evidence = (
             "student not matched, version unknown"
@@ -562,6 +576,99 @@ def run_pipeline(
                 "blind_export",
                 export_result.token[:6],
                 f"redactions={redaction_summary}; flags={len(export_result.flags)}",
+            )
+        )
+        exported_tokens.append((result_index, export_result.token))
+
+    tokens_to_assess = (
+        exported_tokens
+        if assess_limit is None
+        else exported_tokens[:assess_limit]
+    )
+    for result_index, token in tokens_to_assess:
+        result = results[result_index]
+        submission = result.submission
+        question_results = assess_token(
+            token,
+            rubric,
+            assessment_db_path=assessment_db_path,
+        )
+        by_question = {
+            question.question_no: question for question in question_results
+        }
+        rendered_questions = []
+        evidence_parts = []
+        for question in rubric.questions:
+            assessment = by_question[question.question_no]
+            unresolved_criteria = [
+                criterion
+                for criterion in assessment.criteria
+                if criterion.verdict == "unclear"
+            ]
+            if unresolved_criteria:
+                for criterion in unresolved_criteria:
+                    review_queue.add_item(
+                        (
+                            f"{submission.submission_id}:assessment:"
+                            f"Q{question.question_no}:{criterion.criterion_id}"
+                        ),
+                        "assessment_check",
+                        criterion.reason or "criterion requires professor review",
+                        review_db_path,
+                    )
+            elif assessment.status == "professor_to_check":
+                review_queue.add_item(
+                    (
+                        f"{submission.submission_id}:assessment:"
+                        f"Q{question.question_no}"
+                    ),
+                    "assessment_check",
+                    assessment.evidence,
+                    review_db_path,
+                )
+            if assessment.status == "professor_to_check":
+                rendered_questions.append(
+                    f"Q{question.question_no}=professor_to_check"
+                )
+                evidence_parts.append(
+                    f"Q{question.question_no}: {assessment.evidence}"
+                )
+            else:
+                rendered_questions.append(
+                    f"Q{question.question_no}="
+                    f"{_format_score(assessment.score)}/"
+                    f"{_format_score(question.max_marks)}"
+                )
+                evidence_parts.append(
+                    f"Q{question.question_no}: {assessment.evidence}"
+                )
+        all_questions_ready = (
+            len(by_question) == len(rubric.questions)
+            and all(
+                by_question[question.question_no].status
+                in {"scored", "professor_to_check"}
+                for question in rubric.questions
+            )
+        )
+        if all_questions_ready and submission.state == State.READY_TO_ASSESS:
+            transition(
+                submission,
+                State.DRAFT_READY,
+                actor="system",
+                reason=(
+                    "Every rubric question has a score or an explicit "
+                    "professor review flag."
+                ),
+                audit_db_path=audit_db_path,
+            )
+            identity_store.save_workflow_snapshot(submission, identity_db_path)
+        trace_lines.append(
+            _trace_line(
+                submission.submission_id,
+                result.filename or "unknown",
+                "assess",
+                " ".join(rendered_questions),
+                "; ".join(part for part in evidence_parts if part),
             )
         )
 

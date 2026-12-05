@@ -5,12 +5,41 @@ from __future__ import annotations
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Literal
 
 from submission_desk.schemas import BlindAnswer
 
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "assessment.sqlite3"
+BLIND_ANSWERS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS blind_answers (
+        token TEXT NOT NULL,
+        question_no INTEGER NOT NULL,
+        answer_text TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (
+            status IN ('answered', 'not_answered', 'unknown', 'unreadable')
+        ),
+        scrub_flagged INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (token, question_no)
+    )
+"""
+
+
+@dataclass(frozen=True)
+class AssessmentCriterionRecord:
+    """Anonymous, cached criterion output stored beside blind assessment data."""
+
+    token: str
+    question_no: int
+    criterion_id: str
+    verdict: Literal["met", "not_met", "unclear"]
+    quote: str
+    pass1: str | None
+    pass2: str | None
+    status: str
+    reason: str | None
+    answer_hash: str
 
 
 def _configured_db_path() -> Path:
@@ -23,20 +52,7 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     path = db_path or _configured_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS blind_answers (
-            token TEXT NOT NULL,
-            question_no INTEGER NOT NULL,
-            answer_text TEXT NOT NULL,
-            status TEXT NOT NULL CHECK (
-                status IN ('answered', 'not_answered', 'unknown')
-            ),
-            scrub_flagged INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (token, question_no)
-        )
-        """
-    )
+    connection.execute(BLIND_ANSWERS_SCHEMA)
     columns = {
         row[1] for row in connection.execute("PRAGMA table_info(blind_answers)")
     }
@@ -49,6 +65,22 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
             "ALTER TABLE blind_answers "
             "ADD COLUMN scrub_flagged INTEGER NOT NULL DEFAULT 0"
         )
+    table_sql = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'blind_answers'"
+    ).fetchone()[0]
+    if "unreadable" not in table_sql:
+        with connection:
+            connection.execute("ALTER TABLE blind_answers RENAME TO blind_answers_old")
+            connection.execute(BLIND_ANSWERS_SCHEMA)
+            connection.execute(
+                """
+                INSERT INTO blind_answers
+                    (token, question_no, answer_text, status, scrub_flagged)
+                SELECT token, question_no, answer_text, status, scrub_flagged
+                FROM blind_answers_old
+                """
+            )
+            connection.execute("DROP TABLE blind_answers_old")
     return connection
 
 
@@ -101,6 +133,16 @@ def delete_token(token: str, db_path: Path | None = None) -> None:
     """Remove superseded answers when a newer version becomes the latest."""
     with closing(_connect(db_path)) as connection, connection:
         connection.execute("DELETE FROM blind_answers WHERE token = ?", (token,))
+        results_exist = connection.execute(
+            """
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'assessment_results'
+            """
+        ).fetchone()
+        if results_exist is not None:
+            connection.execute(
+                "DELETE FROM assessment_results WHERE token = ?", (token,)
+            )
 
 
 def answers_for_token(
@@ -160,3 +202,105 @@ def answer_count(db_path: Path | None = None) -> int:
     with closing(_connect(db_path)) as connection:
         row = connection.execute("SELECT COUNT(*) FROM blind_answers").fetchone()
     return int(row[0])
+
+
+def _connect_results(db_path: Path | None = None) -> sqlite3.Connection:
+    """Create the anonymous criterion-results table only when assessment runs."""
+    path = db_path or _configured_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS assessment_results (
+            token TEXT NOT NULL,
+            question_no INTEGER NOT NULL,
+            criterion_id TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            quote TEXT NOT NULL,
+            pass1 TEXT,
+            pass2 TEXT,
+            status TEXT NOT NULL,
+            reason TEXT,
+            answer_hash TEXT NOT NULL,
+            PRIMARY KEY (token, question_no, criterion_id, answer_hash)
+        )
+        """
+    )
+    return connection
+
+
+def get_assessment_result(
+    token: str,
+    question_no: int,
+    criterion_id: str,
+    answer_hash: str,
+    db_path: Path | None = None,
+) -> AssessmentCriterionRecord | None:
+    """Return one prior result only when its answer-content hash still matches."""
+    with closing(_connect_results(db_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT token, question_no, criterion_id, verdict, quote,
+                   pass1, pass2, status, reason, answer_hash
+            FROM assessment_results
+            WHERE token = ? AND question_no = ? AND criterion_id = ?
+                AND answer_hash = ?
+            """,
+            (token, question_no, criterion_id, answer_hash),
+        ).fetchone()
+    return AssessmentCriterionRecord(*row) if row is not None else None
+
+
+def save_assessment_result(
+    result: AssessmentCriterionRecord,
+    db_path: Path | None = None,
+) -> None:
+    """Upsert one anonymous criterion result under its content-addressed key."""
+    with closing(_connect_results(db_path)) as connection, connection:
+        connection.execute(
+            """
+            INSERT INTO assessment_results (
+                token, question_no, criterion_id, verdict, quote,
+                pass1, pass2, status, reason, answer_hash
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(token, question_no, criterion_id, answer_hash)
+            DO UPDATE SET
+                verdict = excluded.verdict,
+                quote = excluded.quote,
+                pass1 = excluded.pass1,
+                pass2 = excluded.pass2,
+                status = excluded.status,
+                reason = excluded.reason
+            """,
+            (
+                result.token,
+                result.question_no,
+                result.criterion_id,
+                result.verdict,
+                result.quote,
+                result.pass1,
+                result.pass2,
+                result.status,
+                result.reason,
+                result.answer_hash,
+            ),
+        )
+
+
+def assessment_results_for_token(
+    token: str,
+    db_path: Path | None = None,
+) -> list[AssessmentCriterionRecord]:
+    """List anonymous criterion results in stable question/criterion order."""
+    with closing(_connect_results(db_path)) as connection:
+        rows = connection.execute(
+            """
+            SELECT token, question_no, criterion_id, verdict, quote,
+                   pass1, pass2, status, reason, answer_hash
+            FROM assessment_results
+            WHERE token = ?
+            ORDER BY question_no, criterion_id
+            """,
+            (token,),
+        ).fetchall()
+    return [AssessmentCriterionRecord(*row) for row in rows]

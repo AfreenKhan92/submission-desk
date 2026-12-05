@@ -45,7 +45,7 @@ def _run_isolated_pipeline(
         "audit_db_path": tmp_path / "audit.sqlite3",
         "trace_path": tmp_path / "trace.log",
     }
-    results = run_pipeline(SAMPLE_DIR, **paths)
+    results = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
     capsys.readouterr()
     return results, paths
 
@@ -218,7 +218,7 @@ def test_newer_submission_removes_previously_exported_old_version(
         "trace_path": tmp_path / "trace.log",
     }
 
-    first = run_pipeline(sample_dir, **paths)
+    first = run_pipeline(sample_dir, assess_limit=0, **paths)
     capsys.readouterr()
     old_submission = first[0].submission
     old_token = identity_store.blind_export_token(
@@ -229,7 +229,7 @@ def test_newer_submission_removes_previously_exported_old_version(
 
     for filename in ("05_aarya_final_v2.txt", "05_aarya_final_v2.meta.json"):
         shutil.copy2(SAMPLE_DIR / "submissions" / filename, submissions_dir / filename)
-    second = run_pipeline(sample_dir, **paths)
+    second = run_pipeline(sample_dir, assess_limit=0, **paths)
     capsys.readouterr()
 
     assert next(

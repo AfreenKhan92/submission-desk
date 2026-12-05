@@ -134,4 +134,4 @@ class BlindAnswer(BaseModel):
     token: str
     question_no: int
     answer_text: str
-    status: Literal["answered", "not_answered", "unknown"]
+    status: Literal["answered", "not_answered", "unknown", "unreadable"]
