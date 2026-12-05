@@ -1,0 +1,24 @@
+# Common technical, tool, and product terms allowed by the scrubber heuristic.
+Ctrl
+Photoshop
+Python
+Node
+Java
+Word
+Excel
+Linux
+Windows
+Mac
+Git
+GitHub
+SQL
+Google
+Drive
+WhatsApp
+PDF
+DOCX
+HTML
+JSON
+SQLite
+Chrome
+VSCode

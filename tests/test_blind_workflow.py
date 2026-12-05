@@ -456,3 +456,32 @@ def test_scrubber_allows_python_keywords_ast_identifiers_and_redacts_comments() 
     assert "CustomQueue" in result.text
     assert result.flags == []
     assert any(redaction.kind == "name" for redaction in result.redactions)
+
+
+def test_scrubber_skips_sentence_starts_and_config_terms_but_keeps_mid_sentence_names() -> None:
+    """Sentence/list starts and tech terms pass, while mid-sentence names stay flagged/redacted."""
+    roster = [
+        Student(
+            student_id="CSE/22/014",
+            name="Meghna Sen",
+            gender="",
+            roll="CSE/22/014",
+            email="meghna.sen22@stu.example.edu",
+        )
+    ]
+    terms = build_redaction_terms(roster[0], roster)
+    text = (
+        "Choice: arrays are compact. Adding at front is O(n).\n"
+        "- Getting by index is O(1).\n"
+        "Use Ctrl+Z in Photoshop with Python.\n"
+        "I asked Meghna about this, and my friend Zubin helped."
+    )
+    result = scrub(text, terms)
+
+    for allowed_word in ("Choice", "Adding", "Getting", "Ctrl", "Photoshop", "Python"):
+        assert allowed_word in result.text
+    assert "Meghna" not in result.text
+    assert "[NAME]" in result.text
+    assert "Zubin" not in result.text
+    assert "[POSSIBLE_NAME]" in result.text
+    assert result.flags == ["possible name, TA to check"]

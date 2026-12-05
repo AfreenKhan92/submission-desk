@@ -9,6 +9,7 @@ import keyword
 import re
 import textwrap
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable, Literal
 
 from pydantic import BaseModel
@@ -44,9 +45,15 @@ DEFAULT_COURSE_TERMS = frozenset(
         "tuple",
     }
 )
+DEFAULT_SCRUB_ALLOWLIST_PATH = (
+    Path(__file__).resolve().parents[2] / "config" / "scrub_allowlist.txt"
+)
 PYTHON_ALLOWLIST = frozenset(
     name.casefold()
     for name in (*keyword.kwlist, *dir(builtins), "True", "False", "None")
+)
+SENTENCE_OR_LIST_START_PATTERN = re.compile(
+    r"(?:^|\n\s*(?:[-*•]|\d+[.)])?\s*|[.!?][\"')\]\s]+)$"
 )
 CODE_KEYWORD_LINE_PATTERN = re.compile(
     r"^(?:def|class|if|elif|else|for|while|return|import|from|try|except|"
@@ -198,6 +205,27 @@ def _roll_variants(raw_roll: str) -> set[str]:
     return variants
 
 
+def _load_config_allowlist(
+    allowlist_path: Path = DEFAULT_SCRUB_ALLOWLIST_PATH,
+) -> frozenset[str]:
+    """Load configured non-identifying tech/product terms from disk if present."""
+    if not allowlist_path.is_file():
+        return frozenset()
+    terms: set[str] = set()
+    for raw_line in allowlist_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if line:
+            terms.add(line.casefold())
+    return frozenset(terms)
+
+
+def _is_sentence_line_or_list_start(text: str, pos: int) -> bool:
+    """Return whether pos is at the start of a line, sentence, or list item."""
+    if pos <= 0:
+        return True
+    return bool(SENTENCE_OR_LIST_START_PATTERN.search(text[:pos]))
+
+
 def extract_code_identifiers(text: str) -> frozenset[str]:
     """Extract Python identifier names from valid code via ast without executing it."""
     try:
@@ -278,7 +306,9 @@ def build_redaction_terms(
         if roster_student.email.strip():
             emails.add(roster_student.email.strip())
 
-    allowlist = set(DEFAULT_COURSE_TERMS) | PYTHON_ALLOWLIST
+    allowlist = (
+        set(DEFAULT_COURSE_TERMS) | PYTHON_ALLOWLIST | _load_config_allowlist()
+    )
     for material in course_materials:
         allowlist.update(
             token.casefold() for token in WORD_PATTERN.findall(material)
@@ -406,7 +436,14 @@ def scrub(text: str, terms: RedactionTerms) -> ScrubResult:
             for word in words
             if word.group(0).casefold() not in effective_allowlist
             and word.group(0).casefold() not in known_name_parts
+            and word.group(0).casefold() not in SAFE_CAPITALIZED_WORDS
         ]
+        if len(uncertain_words) < 2:
+            uncertain_words = [
+                word
+                for word in uncertain_words
+                if not _is_sentence_line_or_list_start(text, word.start())
+            ]
         for word in uncertain_words:
             candidates.append(
                 _Candidate(
@@ -421,6 +458,8 @@ def scrub(text: str, terms: RedactionTerms) -> ScrubResult:
             )
     for match in CAPITALIZED_WORD_PATTERN.finditer(text):
         if _in_spans(match.start(), match.end(), code_spans):
+            continue
+        if _is_sentence_line_or_list_start(text, match.start()):
             continue
         word = match.group(0).casefold()
         if (
