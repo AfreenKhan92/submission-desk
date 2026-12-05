@@ -29,6 +29,8 @@ from submission_desk.matcher import (
 )
 from submission_desk.rules import (
     LatenessResult,
+    accepted_channels_from_notes,
+    check_disputed_deadline,
     check_on_time,
     compute_lateness,
     detect_questions_answered,
@@ -53,6 +55,26 @@ class PipelineItem:
     lateness: LatenessResult | None = None
     q1_word_count: int | None = None
     flags: tuple[str, ...] = ()
+
+
+def _collect_portal_upload_times(meta_paths: list[Path]) -> list[datetime]:
+    """Collect known portal upload timestamps across the batch without guessing."""
+    timestamps: list[datetime] = []
+    for meta_path in meta_paths:
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(meta, dict) or meta.get("source") != "portal":
+            continue
+        raw_received = meta.get("received_at")
+        if not isinstance(raw_received, str) or not raw_received.strip():
+            continue
+        try:
+            timestamps.append(datetime.fromisoformat(raw_received))
+        except ValueError:
+            continue
+    return timestamps
 
 
 def _read_assignment(sample_dir: Path) -> Assignment:
@@ -261,6 +283,19 @@ def run_pipeline(
     identity_store.replace_extension_grants(extensions, identity_db_path)
     submissions_dir = sample_dir / "submissions"
     meta_paths = sorted(submissions_dir.glob("*.meta.json"))
+    course_notes_path = sample_dir / "course_notes.md"
+    course_notes_text = (
+        course_notes_path.read_text(encoding="utf-8")
+        if course_notes_path.is_file()
+        else None
+    )
+    accepted_channels = accepted_channels_from_notes(course_notes_text)
+    portal_upload_times = _collect_portal_upload_times(meta_paths)
+    roster_emails = {
+        student.email.strip().casefold()
+        for student in class_list
+        if student.email.strip()
+    }
     trace_lines: list[str] = []
     results: list[PipelineItem] = []
 
@@ -371,7 +406,45 @@ def run_pipeline(
                 if submission.extension_until is not None
                 else None
             )
-            if (
+            channel = (
+                submission.source.value
+                if submission.source is not None and submission.source.value is not None
+                else "unknown"
+            )
+            sender_email = (
+                submission.email.value if submission.email is not None else None
+            )
+            verified_sender = bool(
+                sender_email and sender_email.strip().casefold() in roster_emails
+            )
+            dispute_flags, dispute_reasons = check_disputed_deadline(
+                channel=channel,
+                received_at=received_at,
+                deadline=assignment.deadline,
+                sender_email=sender_email,
+                verified_sender=verified_sender,
+                submission_text=submission.extracted_text,
+                portal_upload_times=portal_upload_times,
+                accepted_channels=accepted_channels,
+            )
+            disputed_deadline = bool(
+                {"channel_not_accepted", "unverified_sender"} & set(dispute_flags)
+            )
+            if disputed_deadline:
+                dispute_evidence = "; ".join(dispute_reasons)
+                submission.on_time = Field[bool](
+                    value=None,
+                    evidence=dispute_evidence,
+                    source="rule_check",
+                )
+                lateness: LatenessResult | None = None
+                review_queue.add_item(
+                    f"{submission.submission_id}:deadline",
+                    "deadline_decision",
+                    dispute_evidence,
+                    review_db_path,
+                )
+            elif (
                 submission.student_id.value is None
                 and received_at is not None
                 and received_at > assignment.deadline
@@ -381,7 +454,7 @@ def run_pipeline(
                     evidence="student not matched, extension cannot be checked",
                     source="rule_check",
                 )
-                lateness: LatenessResult | None = None
+                lateness = None
             else:
                 submission.on_time = check_on_time(
                     received_at,
@@ -416,7 +489,7 @@ def run_pipeline(
                 within_limit = None
             else:
                 within_limit = True
-            rule_flags: list[str] = []
+            rule_flags: list[str] = list(dispute_flags)
             if word_count is not None and word_count > assignment.word_limit:
                 rule_flags.append("q1_over_200_words")
             submission.flags = list(rule_flags)
@@ -441,6 +514,11 @@ def run_pipeline(
                     else f"{lateness.penalty_pct}%"
                 )
             )
+            on_time_trace = (
+                "unknown (needs human decision)"
+                if disputed_deadline
+                else str(submission.on_time.value)
+            )
             rules_evidence = (
                 f"{on_time_evidence}; "
                 f"q1_word_count={word_count}/{assignment.word_limit}; "
@@ -457,7 +535,7 @@ def run_pipeline(
                     Path(submission.files[0].path).name,
                     "rules",
                     (
-                        f"on_time={submission.on_time.value}; "
+                        f"on_time={on_time_trace}; "
                         f"penalty={penalty_label}; "
                         f"within_word_limit={within_limit}"
                     ),
@@ -513,10 +591,67 @@ def run_pipeline(
     assign_versions(list(all_submissions.values()))
     for submission in all_submissions.values():
         identity_store.save_workflow_snapshot(submission, identity_db_path)
+
+    results_by_id = {result.submission.submission_id: result for result in results}
+    by_student: dict[str, list[Submission]] = {}
+    for submission in all_submissions.values():
+        if submission.student_id.value is not None:
+            by_student.setdefault(submission.student_id.value, []).append(
+                submission
+            )
+    for student_subs in by_student.values():
+        if len(student_subs) < 2:
+            continue
+        latest_sub = next(
+            (sub for sub in student_subs if sub.is_latest is True), None
+        )
+        earlier_on_time = [
+            sub
+            for sub in student_subs
+            if sub.is_latest is False and sub.on_time.value is True
+        ]
+        if (
+            latest_sub is not None
+            and latest_sub.on_time.value is False
+            and earlier_on_time
+        ):
+            latest_item = results_by_id.get(latest_sub.submission_id)
+            penalty_pct = (
+                latest_item.lateness.penalty_pct
+                if latest_item is not None and latest_item.lateness is not None
+                else None
+            )
+            penalty_desc = (
+                f"{penalty_pct}% late" if penalty_pct is not None else "late"
+            )
+            earlier_v = earlier_on_time[0].version
+            latest_ts = (
+                latest_sub.received_at.evidence
+                or (
+                    latest_sub.received_at.value.isoformat()
+                    if latest_sub.received_at.value is not None
+                    else "unknown"
+                )
+            )
+            latest_ch = (
+                latest_sub.source.value
+                if latest_sub.source is not None
+                else "unknown"
+            )
+            review_queue.add_item(
+                f"{latest_sub.submission_id}:deadline",
+                "deadline_decision",
+                (
+                    f"latest version (v{latest_sub.version}, {penalty_desc}) "
+                    f"supersedes on-time v{earlier_v} per rule 2.4, professor to "
+                    f"confirm (channel={latest_ch}, received={latest_ts})"
+                ),
+                review_db_path,
+            )
+
     course_materials = [assignment.model_dump_json()]
-    course_notes_path = sample_dir / "course_notes.md"
-    if course_notes_path.is_file():
-        course_materials.append(course_notes_path.read_text(encoding="utf-8"))
+    if course_notes_text is not None:
+        course_materials.append(course_notes_text)
     exported_tokens: list[tuple[int, str]] = []
     for result_index, result in enumerate(results):
         version_evidence = (

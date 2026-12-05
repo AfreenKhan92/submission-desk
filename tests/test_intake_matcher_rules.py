@@ -770,6 +770,140 @@ def test_image_attachment_marks_absent_questions_unknown_not_false(
     }
 
 
+def test_disputed_channels_unverified_email_and_resubmission_queue_deadline_decisions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Disputed channels/senders stay on_time=None and queue deadline_decision items."""
+    sample_dir = tmp_path / "sample"
+    submissions_dir = sample_dir / "submissions"
+    submissions_dir.mkdir(parents=True)
+    shutil.copy2(SAMPLE_DIR / "extensions.json", sample_dir / "extensions.json")
+    assignment_doc = json.loads((SAMPLE_DIR / "assignment.json").read_text(encoding="utf-8"))
+    assignment_doc["deadline"] = "2026-11-27T23:59:00+05:30"
+    assignment_doc["rubric"] = {"questions": []}
+    (sample_dir / "assignment.json").write_text(
+        json.dumps(assignment_doc), encoding="utf-8"
+    )
+    (sample_dir / "course_notes.md").write_text(
+        "1.3 WhatsApp, Google Drive links and other channels are **not** accepted submission channels.\n",
+        encoding="utf-8",
+    )
+    (sample_dir / "class_list.csv").write_text(
+        "student_id,name,gender,roll,email\n"
+        "S1,Portal User,,CSE/22/001,portal.user@stu.example.edu\n"
+        "S2,Resub User,,CSE/22/002,resub.user@stu.example.edu\n"
+        "S3,Email User,,CSE/22/003,email.user@stu.example.edu\n",
+        encoding="utf-8",
+    )
+
+    # Portal upload in the hour before deadline
+    (submissions_dir / "portal_ok.txt").write_text("Q1: valid portal upload text.", encoding="utf-8")
+    (submissions_dir / "portal_ok.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-11-27T23:30:00+05:30",
+                "raw_sender_or_email_header": "portal account: portal.user@stu.example.edu",
+                "original_filename": "portal_ok.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Unverified email claiming portal outage
+    (submissions_dir / "outage_email.txt").write_text(
+        "Assignment 3 (sent by email, portal was down)\nQ1: answer text.",
+        encoding="utf-8",
+    )
+    (submissions_dir / "outage_email.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "email",
+                "received_at": "2026-11-27T23:41:00+05:30",
+                "raw_sender_or_email_header": "From: Student <student@gmail.com>",
+                "original_filename": "outage_email.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+    # WhatsApp channel not accepted by Rule 1.3
+    (submissions_dir / "wa.txt").write_text("Q1: whatsapp submission text.", encoding="utf-8")
+    (submissions_dir / "wa.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "whatsapp",
+                "received_at": "2026-11-27T22:47:00+05:30",
+                "raw_sender_or_email_header": "WhatsApp sender: Student",
+                "original_filename": "wa.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Resubmission: on-time v1 superseded by 10% late v2
+    (submissions_dir / "resub_v1.txt").write_text("Q1: first version answer.", encoding="utf-8")
+    (submissions_dir / "resub_v1.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-11-27T20:00:00+05:30",
+                "raw_sender_or_email_header": "portal account: resub.user@stu.example.edu",
+                "original_filename": "resub_v1.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (submissions_dir / "resub_v2.txt").write_text("Q1: corrected version answer.", encoding="utf-8")
+    (submissions_dir / "resub_v2.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "received_at": "2026-11-28T02:40:00+05:30",
+                "raw_sender_or_email_header": "portal account: resub.user@stu.example.edu",
+                "original_filename": "resub_v2.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    paths = _db_paths(tmp_path)
+    results = run_pipeline(sample_dir, assess_limit=0, **paths)
+    capsys.readouterr()
+    by_name = {item.filename: item for item in results}
+
+    outage_item = by_name["outage_email.txt"]
+    assert outage_item.submission.on_time.value is None
+    assert outage_item.lateness is None
+    assert "unverified_sender" in outage_item.flags
+    assert "portal_log_conflicts_with_outage_claim" in outage_item.flags
+
+    wa_item = by_name["wa.txt"]
+    assert wa_item.submission.on_time.value is None
+    assert wa_item.lateness is None
+    assert "channel_not_accepted" in wa_item.flags
+
+    resub_v2 = by_name["resub_v2.txt"]
+    assert resub_v2.submission.is_latest is True
+    assert resub_v2.submission.on_time.value is False
+    assert resub_v2.lateness is not None and resub_v2.lateness.penalty_pct == 10
+
+    trace_lines = paths["trace_path"].read_text(encoding="utf-8").splitlines()
+    assert any(
+        "outage_email.txt | rules | on_time=unknown (needs human decision)" in line
+        for line in trace_lines
+    )
+    assert any(
+        "wa.txt | rules | on_time=unknown (needs human decision)" in line
+        for line in trace_lines
+    )
+
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        deadline_rows = connection.execute(
+            "SELECT item_id, reason, resolved_at FROM review_queue WHERE kind = 'deadline_decision'"
+        ).fetchall()
+    assert len(deadline_rows) == 3
+    assert all(row[2] is None for row in deadline_rows)
+    assert any("rule 2.4" in row[1] and "v2, 10% late" in row[1] for row in deadline_rows)
+
+
 def test_pipeline_modules_never_reference_expected_json() -> None:
     """Runtime intake, matching, rules, and orchestration avoid grading truth."""
     module_dir = ROOT / "src" / "submission_desk"

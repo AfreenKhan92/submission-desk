@@ -15,6 +15,15 @@ MINIMUM_ANSWER_LENGTH = 20
 IMAGE_ATTACHMENT_SUFFIXES = frozenset(
     {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic"}
 )
+DEFAULT_ACCEPTED_CHANNELS = frozenset({"portal", "email", "photo"})
+PORTAL_OUTAGE_PATTERN = re.compile(
+    r"portal\b.{0,40}\b(?:down|error|unavailable|500|failed|crash)",
+    re.IGNORECASE | re.DOTALL,
+)
+WHATSAPP_BAN_PATTERN = re.compile(
+    r"whatsapp\b.{0,80}\bnot\b.{0,20}\baccepted",
+    re.IGNORECASE | re.DOTALL,
+)
 WORD_PATTERN = re.compile(r"\b[\w'-]+\b", re.UNICODE)
 
 
@@ -114,6 +123,68 @@ def compute_lateness(
             f"band={band}; penalty={penalty_label}"
         ),
     )
+
+
+def accepted_channels_from_notes(
+    course_notes_text: str | None,
+) -> frozenset[str]:
+    """Derive accepted channels from course rules without hardcoding a dataset."""
+    if course_notes_text and WHATSAPP_BAN_PATTERN.search(course_notes_text):
+        return DEFAULT_ACCEPTED_CHANNELS
+    return DEFAULT_ACCEPTED_CHANNELS | {"whatsapp"}
+
+
+def mentions_portal_outage(text: str) -> bool:
+    """Return whether submission text claims a portal outage or upload error."""
+    return bool(PORTAL_OUTAGE_PATTERN.search(text))
+
+
+def check_disputed_deadline(
+    *,
+    channel: str,
+    received_at: datetime | None,
+    deadline: datetime,
+    sender_email: str | None,
+    verified_sender: bool,
+    submission_text: str,
+    portal_upload_times: Sequence[datetime],
+    accepted_channels: frozenset[str] = DEFAULT_ACCEPTED_CHANNELS,
+) -> tuple[list[str], list[str]]:
+    """Return (flags, evidence_reasons) for unaccepted channels or disputed claims."""
+    flags: list[str] = []
+    reasons: list[str] = []
+    ts_text = _format_datetime(received_at) if received_at is not None else "unknown"
+
+    if channel not in accepted_channels:
+        flags.append("channel_not_accepted")
+        reasons.append(
+            f"channel={channel} received {ts_text} is not an accepted channel (rule 1.3)"
+        )
+
+    if channel == "email" and not verified_sender:
+        flags.append("unverified_sender")
+        reasons.append(
+            f"channel=email sender={sender_email or 'unknown'} received {ts_text} "
+            "is not on the roster (rule 1.2)"
+        )
+
+    if channel != "portal" and mentions_portal_outage(submission_text):
+        window_start = deadline - timedelta(hours=1)
+        conflicting = [
+            ts for ts in portal_upload_times if window_start <= ts <= deadline
+        ]
+        if conflicting:
+            flags.append("portal_log_conflicts_with_outage_claim")
+            sample_times = ", ".join(
+                _format_datetime(ts) for ts in sorted(conflicting)
+            )
+            reasons.append(
+                f"submission mentions portal outage, but portal log shows "
+                f"{len(conflicting)} upload(s) in the hour before deadline "
+                f"({sample_times}) (rule 1.2)"
+            )
+
+    return flags, reasons
 
 
 def count_words(text: str) -> int:

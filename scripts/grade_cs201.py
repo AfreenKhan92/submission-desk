@@ -42,6 +42,7 @@ def _actual_field_map(item: PipelineItem | None) -> dict[str, Any]:
             "is_latest": "<missing>",
             "state": "<missing>",
             "q1_over_200_words": "<missing>",
+            "flags": [],
             "candidates": [],
         }
         for question_no in range(1, 5):
@@ -57,6 +58,7 @@ def _actual_field_map(item: PipelineItem | None) -> dict[str, Any]:
         "is_latest": submission.is_latest,
         "state": submission.state.value,
         "q1_over_200_words": "q1_over_200_words" in item.flags,
+        "flags": list(item.flags),
         "candidates": [candidate.student_id for candidate in item.match.candidates],
     }
     for question_no in range(1, 5):
@@ -115,9 +117,32 @@ def _rows_for_submission(
         if key.endswith("_decide"):
             base_field = key[: -len("_decide")]
             if base_field == "on_time":
+                dispute_flags = [
+                    flag
+                    for flag in actual["flags"]
+                    if flag
+                    in {
+                        "channel_not_accepted",
+                        "unverified_sender",
+                        "portal_log_conflicts_with_outage_claim",
+                    }
+                ]
+                assert actual["on_time"] is None, (
+                    f"{expected['file']}: expected on_time=None for _decide row, "
+                    f"got {actual['on_time']!r}"
+                )
+                assert actual["late_penalty_pct"] is None, (
+                    f"{expected['file']}: expected late_penalty_pct=None for _decide row, "
+                    f"got {actual['late_penalty_pct']!r}"
+                )
+                assert dispute_flags, (
+                    f"{expected['file']}: expected a deadline dispute flag, "
+                    f"got {actual['flags']!r}"
+                )
                 actual_val: Any = {
                     "on_time": actual["on_time"],
                     "late_penalty_pct": actual["late_penalty_pct"],
+                    "flags": actual["flags"],
                 }
             else:
                 actual_val = actual.get(base_field)

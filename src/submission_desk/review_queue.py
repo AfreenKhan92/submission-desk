@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Literal
 
 ReviewKind = Literal[
-    "match", "help_question", "stuck", "scrub_check", "assessment_check"
+    "match",
+    "help_question",
+    "stuck",
+    "scrub_check",
+    "assessment_check",
+    "deadline_decision",
 ]
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "review_queue.sqlite3"
 
@@ -25,7 +30,7 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
             kind TEXT NOT NULL CHECK (
                 kind IN (
                     'match', 'help_question', 'stuck', 'scrub_check',
-                    'assessment_check'
+                    'assessment_check', 'deadline_decision'
                 )
             ),
             reason TEXT NOT NULL,
@@ -39,7 +44,9 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_queue'"
     ).fetchone()
     if row is not None and (
-        "scrub_check" not in row[0] or "assessment_check" not in row[0]
+        "scrub_check" not in row[0]
+        or "assessment_check" not in row[0]
+        or "deadline_decision" not in row[0]
     ):
         connection.execute("ALTER TABLE review_queue RENAME TO review_queue_legacy")
         connection.execute(create_table_sql.replace("IF NOT EXISTS ", ""))
