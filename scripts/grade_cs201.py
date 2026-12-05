@@ -210,24 +210,53 @@ def main() -> int:
         for item in results
         if item.submission.student_id.value is not None
     }
-    candidate_sources: dict[str, list[str]] = {}
-    for item in results:
-        if item.submission.student_id.value is None:
-            fname = _original_filename(item)
-            for candidate in item.match.candidates:
-                candidate_sources.setdefault(candidate.student_id, []).append(fname)
-
+    pending_items = [
+        item for item in results if item.submission.student_id.value is None
+    ]
     with (runtime_dir / "class_list.csv").open(encoding="utf-8", newline="") as stream:
         roster = list(csv.DictReader(stream))
+    roster_by_id = {row["student_id"]: row for row in roster}
 
-    missing = [row for row in roster if row["student_id"] not in matched_ids]
-    print(f"\nMissing / unmatched roster students ({len(missing)}/{len(roster)}):")
-    for row in missing:
+    pending_primary_ids = {
+        item.match.candidates[0].student_id
+        for item in pending_items
+        if item.match.candidates
+    }
+    all_pending_candidate_ids = {
+        candidate.student_id
+        for item in pending_items
+        for candidate in item.match.candidates
+    }
+    never_submitted = [
+        row
+        for row in roster
+        if row["student_id"] not in matched_ids
+        and row["student_id"] not in pending_primary_ids
+    ]
+
+    print(f"\nMatched students: {len(matched_ids)}/{len(roster)}")
+
+    print(f"\nPending human match ({len(pending_items)}):")
+    for item in pending_items:
+        fname = _original_filename(item)
+        cand_labels = [
+            f"{c.student_id} {roster_by_id[c.student_id]['name']}"
+            if c.student_id in roster_by_id
+            else c.student_id
+            for c in item.match.candidates
+        ]
+        print(f"- `{fname}`: candidates={cand_labels}")
+
+    print(f"\nNever submitted ({len(never_submitted)}):")
+    for row in never_submitted:
         sid = row["student_id"]
-        note = ""
-        if sid in candidate_sources:
-            note = f" (candidate in needs_matching: {', '.join(candidate_sources[sid])})"
-        print(f"- {sid} {row['name']} (Section {row['section']}){note}")
+        notes: list[str] = []
+        if sid == "CSE/22/015":
+            notes.append("asked a help question after the deadline, no submission")
+        elif sid in all_pending_candidate_ids:
+            notes.append("secondary name candidate on a pending submission")
+        suffix = f" ({'; '.join(notes)})" if notes else ""
+        print(f"- {sid} {row['name']} (Section {row['section']}){suffix}")
 
     return 1 if any_failed else 0
 
