@@ -12,6 +12,15 @@ python scripts/run_all.py
 
 `run_all.py` builds `data/runtime/cs201`, runs deterministic intake/matching/rules, message triage, help desk, blind banded draft assessment, and similarity checks, and writes `docs/evaluation.md`.
 
+## Run the UI
+
+```powershell
+python scripts/gradio_app.py
+```
+
+Open http://127.0.0.1:7860. Ollama is only needed for triage, help answers, and
+draft marking. **Build and run pipeline** resets all human decisions.
+
 ## Professor Review & Failure Demo
 
 Review draft marks (`approve` / `edit-mark` / `reject`) before anything can move to `approved`:

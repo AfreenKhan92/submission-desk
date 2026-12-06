@@ -3,3 +3,4 @@ httpx>=0.27,<1
 pytest>=8
 pdfplumber
 python-docx
+gradio

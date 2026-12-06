@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2,<3",
     "pytest>=8",
     "python-docx",
+    "gradio",
 ]
 
 [tool.setuptools.packages.find]
