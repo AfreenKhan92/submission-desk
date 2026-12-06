@@ -292,6 +292,22 @@ def record_match_resolution(
         )
 
 
+def get_match_resolution(
+    item_id: str, db_path: Path | None = None
+) -> tuple[str, str] | None:
+    """Fetch a human match decision without exposing unrelated identity data."""
+    with closing(_connect(db_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT student_id, evidence
+            FROM match_resolutions
+            WHERE item_id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+    return (str(row[0]), str(row[1])) if row is not None else None
+
+
 def save_workflow_snapshot(
     submission: Submission, db_path: Path | None = None
 ) -> None:

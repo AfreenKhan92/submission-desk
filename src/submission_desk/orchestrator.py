@@ -174,6 +174,8 @@ def _register_submission(
     identity_db_path: Path | None,
     fallback_hashes: list[str] | None = None,
     fallback_message_id: str | None = None,
+    *,
+    persist_workflow: bool = True,
 ) -> None:
     """Upsert the stable intake fingerprint before any downstream processing."""
     if submission.source is not None and submission.source.value is not None:
@@ -191,7 +193,24 @@ def _register_submission(
     )
     if stored_id != submission.submission_id:
         raise ValueError("submission ID does not match its intake fingerprint")
-    identity_store.save_workflow_snapshot(submission, identity_db_path)
+    if persist_workflow:
+        identity_store.save_workflow_snapshot(submission, identity_db_path)
+
+
+def _restore_workflow_fields(
+    submission: Submission,
+    saved: Submission,
+) -> None:
+    """Keep persisted decisions while refreshing the current intake payload."""
+    submission.student_id = saved.student_id
+    submission.received_at = saved.received_at
+    submission.version = saved.version
+    submission.is_latest = saved.is_latest
+    submission.on_time = saved.on_time
+    submission.extension_until = saved.extension_until
+    submission.assignment_deadline = saved.assignment_deadline
+    submission.state = saved.state
+    submission.stuck_from = saved.stuck_from
 
 
 def _stuck_result(
@@ -207,40 +226,47 @@ def _stuck_result(
     trace_lines: list[str],
     fallback_hashes: list[str] | None = None,
     fallback_message_id: str | None = None,
+    *,
+    preserve_workflow: bool = False,
 ) -> PipelineItem:
     """Isolate an item-level failure, persist it as stuck, and queue human review."""
     reason = f"{type(error).__name__}: {error}"
-    try:
-        _register_submission(
-            submission,
-            submission_db_path,
-            identity_db_path,
-            fallback_hashes,
-            fallback_message_id,
-        )
-        if submission.state != State.STUCK:
-            transition(
+    if not preserve_workflow:
+        try:
+            _register_submission(
                 submission,
-                State.STUCK,
-                actor="system",
-                reason=reason,
-                audit_db_path=audit_db_path,
+                submission_db_path,
+                identity_db_path,
+                fallback_hashes,
+                fallback_message_id,
             )
-        review_queue.add_item(
-            f"{submission.submission_id}:stuck",
-            "stuck",
-            reason,
-            review_db_path,
-        )
-        identity_store.save_workflow_snapshot(submission, identity_db_path)
-    except Exception as recovery_error:
-        reason = (
-            f"{reason}; stuck handling failed: "
-            f"{type(recovery_error).__name__}: {recovery_error}"
-        )
+            if submission.state != State.STUCK:
+                transition(
+                    submission,
+                    State.STUCK,
+                    actor="system",
+                    reason=reason,
+                    audit_db_path=audit_db_path,
+                )
+            review_queue.add_item(
+                f"{submission.submission_id}:stuck",
+                "stuck",
+                reason,
+                review_db_path,
+            )
+            identity_store.save_workflow_snapshot(submission, identity_db_path)
+        except Exception as recovery_error:
+            reason = (
+                f"{reason}; stuck handling failed: "
+                f"{type(recovery_error).__name__}: {recovery_error}"
+            )
     trace_lines.append(
         _trace_line(
-            submission.submission_id, filename, step, "failed", reason
+            submission.submission_id,
+            filename,
+            step,
+            "preserved workflow; step failed" if preserve_workflow else "failed",
+            reason,
         )
     )
     trace_lines.append(
@@ -248,8 +274,10 @@ def _stuck_result(
             submission.submission_id,
             filename,
             "state",
-            State.STUCK.value,
-            "system review required",
+            submission.state.value if preserve_workflow else State.STUCK.value,
+            "human workflow preserved"
+            if preserve_workflow
+            else "system review required",
         )
     )
     return PipelineItem(
@@ -304,8 +332,17 @@ def run_pipeline(
         for saved in identity_store.list_workflow_submissions(identity_db_path)
         if saved.student_id.value is not None
     }
+    preserved_workflow_ids: set[str] = set()
+    preserved_versions: dict[str, tuple[int | None, bool | None]] = {}
     ingested_entries: list[
-        tuple[Path, Submission | None, str, Identifiers | None, MatchResult | None]
+        tuple[
+            Path,
+            Submission | None,
+            str,
+            Identifiers | None,
+            MatchResult | None,
+            bool,
+        ]
     ] = []
     batch_auto_matched_ids: set[str] = set()
 
@@ -315,22 +352,88 @@ def run_pipeline(
             submission = ingest(meta_path)
             filename = Path(submission.files[0].path).name
             submission.assignment_deadline = assignment.deadline
+            saved = identity_store.get_workflow_submission(
+                submission.submission_id, identity_db_path
+            )
+            resolution = identity_store.get_match_resolution(
+                submission.submission_id, identity_db_path
+            )
+            preserve = resolution is not None or (
+                saved is not None
+                and saved.state
+                in {State.DRAFT_READY, State.APPROVED, State.FEEDBACK_SENT}
+            )
+            if preserve:
+                if saved is not None:
+                    _restore_workflow_fields(submission, saved)
+                    preserved_versions[submission.submission_id] = (
+                        saved.version,
+                        saved.is_latest,
+                    )
+                if resolution is not None:
+                    resolved_student_id, resolution_evidence = resolution
+                    submission.student_id = Field[str](
+                        value=resolved_student_id,
+                        evidence=resolution_evidence,
+                        source="human_review",
+                    )
+                    if submission.state == State.NEEDS_MATCHING:
+                        submission.state = State.READY_TO_ASSESS
+                    initial_match = MatchResult(
+                        status="matched",
+                        candidates=[],
+                        matched_student_id=resolved_student_id,
+                        method="none",
+                        evidence=resolution_evidence,
+                    )
+                elif submission.student_id.value is not None:
+                    initial_match = MatchResult(
+                        status="matched",
+                        candidates=[],
+                        matched_student_id=submission.student_id.value,
+                        method="none",
+                        evidence=(
+                            submission.student_id.evidence
+                            or "preserved persisted workflow decision"
+                        ),
+                    )
+                else:
+                    initial_match = MatchResult(
+                        status="unknown",
+                        candidates=[],
+                        method="none",
+                        evidence="preserved persisted workflow decision",
+                    )
+                preserved_workflow_ids.add(submission.submission_id)
+            else:
+                initial_match = None
             _register_submission(
-                submission, submission_db_path, identity_db_path
+                submission,
+                submission_db_path,
+                identity_db_path,
+                persist_workflow=not preserve or saved is None,
             )
             identifiers = Identifiers(
                 raw_identifier=submission.raw_identifier,
                 email=submission.email,
                 header_roll=submission.header_roll,
             )
-            initial_match = match_student(identifiers, class_list)
+            if initial_match is None:
+                initial_match = match_student(identifiers, class_list)
             if (
                 initial_match.status == "matched"
                 and initial_match.matched_student_id is not None
             ):
                 batch_auto_matched_ids.add(initial_match.matched_student_id)
             ingested_entries.append(
-                (meta_path, submission, filename, identifiers, initial_match)
+                (
+                    meta_path,
+                    submission,
+                    filename,
+                    identifiers,
+                    initial_match,
+                    preserve,
+                )
             )
         except Exception as error:
             fallback_submission, fallback_hashes, fallback_message_id = (
@@ -365,7 +468,14 @@ def run_pipeline(
 
     auto_matched_ids = existing_matched_ids | batch_auto_matched_ids
 
-    for meta_path, submission, filename, identifiers, initial_match in ingested_entries:
+    for (
+        meta_path,
+        submission,
+        filename,
+        identifiers,
+        initial_match,
+        preserve,
+    ) in ingested_entries:
         assert submission is not None
         assert identifiers is not None
         assert initial_match is not None
@@ -379,7 +489,7 @@ def run_pipeline(
                     submission.submission_id,
                     Path(submission.files[0].path).name,
                     "intake",
-                    State.RECEIVED.value,
+                    submission.state.value,
                     (
                         f"source={submission.source.value if submission.source else 'unknown'}; "
                         f"received_at={submission.received_at.evidence or 'unknown'}; "
@@ -389,43 +499,47 @@ def run_pipeline(
             )
 
             current_step = "matcher"
-            if initial_match.status != "matched":
+            if not preserve and initial_match.status != "matched":
                 match_result = match_student(
                     identifiers,
                     class_list,
                     excluded_name_student_ids=auto_matched_ids,
                 )
-            if match_result.status == "matched":
-                student_id = match_result.matched_student_id
-                if student_id is None:
-                    raise ValueError("matched result has no student_id")
-                submission.student_id = Field[str](
-                    value=student_id,
-                    evidence=match_result.evidence,
-                    source=f"exact_{match_result.method}",
-                )
-                submission.extension_until = extensions.get(student_id)
-                target_state = State.READY_TO_ASSESS
-                state_reason = f"Exact {match_result.method} identity match."
-            else:
-                target_state = State.NEEDS_MATCHING
+            if preserve:
+                target_state = submission.state
                 state_reason = match_result.evidence
-                review_queue.add_item(
-                    submission.submission_id,
-                    "match",
-                    match_result.evidence,
-                    review_db_path,
+            else:
+                if match_result.status == "matched":
+                    student_id = match_result.matched_student_id
+                    if student_id is None:
+                        raise ValueError("matched result has no student_id")
+                    submission.student_id = Field[str](
+                        value=student_id,
+                        evidence=match_result.evidence,
+                        source=f"exact_{match_result.method}",
+                    )
+                    submission.extension_until = extensions.get(student_id)
+                    target_state = State.READY_TO_ASSESS
+                    state_reason = f"Exact {match_result.method} identity match."
+                else:
+                    target_state = State.NEEDS_MATCHING
+                    state_reason = match_result.evidence
+                    review_queue.add_item(
+                        submission.submission_id,
+                        "match",
+                        match_result.evidence,
+                        review_db_path,
+                    )
+                transition(
+                    submission,
+                    target_state,
+                    actor="system",
+                    reason=state_reason,
+                    audit_db_path=audit_db_path,
                 )
-            transition(
-                submission,
-                target_state,
-                actor="system",
-                reason=state_reason,
-                audit_db_path=audit_db_path,
-            )
-            _register_submission(
-                submission, submission_db_path, identity_db_path
-            )
+                _register_submission(
+                    submission, submission_db_path, identity_db_path
+                )
             candidates_evidence = "; ".join(
                 f"{candidate.student_id}={candidate.score:.3f}"
                 for candidate in match_result.candidates
@@ -620,22 +734,44 @@ def run_pipeline(
                 except (FileNotFoundError, ValueError):
                     filename = meta_path.name
                 submission.assignment_deadline = assignment.deadline
-            results.append(
-                _stuck_result(
-                    submission,
-                    match_result,
-                    error,
-                    current_step,
-                    identity_db_path,
-                    review_db_path,
-                    submission_db_path,
-                    audit_db_path,
-                    filename,
-                    trace_lines,
-                    fallback_hashes,
-                    fallback_message_id,
+            if submission.submission_id in preserved_workflow_ids:
+                reason = f"{type(error).__name__}: {error}"
+                trace_lines.append(
+                    _trace_line(
+                        submission.submission_id,
+                        filename,
+                        current_step,
+                        "preserved workflow; step failed",
+                        reason,
+                    )
                 )
-            )
+                results.append(
+                    PipelineItem(
+                        submission=submission,
+                        match=match_result,
+                        word_count=None,
+                        within_word_limit=None,
+                        error=reason,
+                        filename=filename,
+                    )
+                )
+            else:
+                results.append(
+                    _stuck_result(
+                        submission,
+                        match_result,
+                        error,
+                        current_step,
+                        identity_db_path,
+                        review_db_path,
+                        submission_db_path,
+                        audit_db_path,
+                        filename,
+                        trace_lines,
+                        fallback_hashes,
+                        fallback_message_id,
+                    )
+                )
 
     all_submissions = {
         submission.submission_id: submission
@@ -645,6 +781,10 @@ def run_pipeline(
         {result.submission.submission_id: result.submission for result in results}
     )
     assign_versions(list(all_submissions.values()))
+    for submission_id, (version, is_latest) in preserved_versions.items():
+        if submission_id in all_submissions:
+            all_submissions[submission_id].version = version
+            all_submissions[submission_id].is_latest = is_latest
     for submission in all_submissions.values():
         identity_store.save_workflow_snapshot(submission, identity_db_path)
 
@@ -753,6 +893,9 @@ def run_pipeline(
                     audit_db_path,
                     result.filename or "unknown",
                     trace_lines,
+                    preserve_workflow=(
+                        submission.submission_id in preserved_workflow_ids
+                    ),
                 )
             continue
         if (
@@ -796,6 +939,9 @@ def run_pipeline(
                 audit_db_path,
                 result.filename or "unknown",
                 trace_lines,
+                preserve_workflow=(
+                    submission.submission_id in preserved_workflow_ids
+                ),
             )
             continue
         redaction_summary = ", ".join(
@@ -910,7 +1056,11 @@ def run_pipeline(
                 for question in rubric.questions
             )
         )
-        if all_questions_ready and submission.state == State.READY_TO_ASSESS:
+        if (
+            all_questions_ready
+            and submission.state == State.READY_TO_ASSESS
+            and submission.submission_id not in preserved_workflow_ids
+        ):
             transition(
                 submission,
                 State.DRAFT_READY,

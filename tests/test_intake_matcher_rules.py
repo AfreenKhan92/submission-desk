@@ -11,7 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from submission_desk import blind_export, headings, intake, review_queue, rules
+from submission_desk import (
+    blind_export,
+    headings,
+    identity_store,
+    intake,
+    review_queue,
+    rules,
+)
 from submission_desk.matcher import (
     Identifiers,
     find_roll_in_header,
@@ -383,6 +390,69 @@ def test_resolve_match_records_human_evidence_and_advances_state(
     assert row[0] == "S0003"
     assert "Human match resolution" in row[1]
     assert row[2] == "ta-7"
+
+
+def test_pipeline_rerun_preserves_human_resolved_match_and_queue(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replaying intake keeps a TA match, its version, state, and queue resolution."""
+    paths = _db_paths(tmp_path)
+    first = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
+    capsys.readouterr()
+    ambiguous = next(
+        item
+        for item in first
+        if Path(item.submission.files[0].path).name == "12_ambiguous_sender.txt"
+    )
+
+    resolved = resolve_match(
+        ambiguous.submission.submission_id,
+        "S0003",
+        "ta-7",
+        identity_db_path=paths["identity_db_path"],
+        review_db_path=paths["review_db_path"],
+        audit_db_path=paths["audit_db_path"],
+    )
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        before = connection.execute(
+            """
+            SELECT resolved_by, resolved_at
+            FROM review_queue
+            WHERE item_id = ? AND kind = 'match'
+            """,
+            (ambiguous.submission.submission_id,),
+        ).fetchone()
+
+    rerun = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
+    capsys.readouterr()
+    preserved = next(
+        item
+        for item in rerun
+        if item.submission.submission_id == ambiguous.submission.submission_id
+    )
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        after = connection.execute(
+            """
+            SELECT resolved_by, resolved_at
+            FROM review_queue
+            WHERE item_id = ? AND kind = 'match'
+            """,
+            (ambiguous.submission.submission_id,),
+        ).fetchone()
+
+    assert before is not None
+    assert after == before
+    assert preserved.submission.state == State.READY_TO_ASSESS
+    assert preserved.submission.student_id.value == "S0003"
+    assert preserved.submission.version == resolved.version
+    saved = identity_store.get_workflow_submission(
+        ambiguous.submission.submission_id,
+        paths["identity_db_path"],
+    )
+    assert saved is not None
+    assert saved.state == State.READY_TO_ASSESS
+    assert saved.student_id.value == "S0003"
+    assert saved.version == resolved.version
 
 
 def test_late_ambiguous_submission_recomputes_after_human_resolution(
