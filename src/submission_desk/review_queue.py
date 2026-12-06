@@ -118,3 +118,22 @@ def require_pending_match(item_id: str, db_path: Path | None = None) -> None:
         ).fetchone()
     if row is None or row[0] != "match" or row[1] is not None:
         raise ValueError(f"unresolved match item not found: {item_id}")
+
+
+def has_pending_deadline_decision(
+    submission_id: str, db_path: Path | None = None
+) -> bool:
+    """Check whether this submission still needs a professor's deadline decision."""
+    with closing(_connect(db_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT 1
+            FROM review_queue
+            WHERE kind = 'deadline_decision'
+                AND resolved_at IS NULL
+                AND item_id IN (?, ?)
+            LIMIT 1
+            """,
+            (submission_id, f"{submission_id}:deadline"),
+        ).fetchone()
+    return row is not None

@@ -38,9 +38,11 @@ from submission_desk.rules import (
 from submission_desk.schemas import Assignment, Field, Student
 from submission_desk.states import State
 from submission_desk.submission_store import submission_count
+from scripts.build_cs201_runtime import build as build_cs201_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = ROOT / "data" / "sample"
+CS201_PACK = ROOT / "data" / "cs201"
 
 
 @pytest.mark.parametrize(
@@ -499,6 +501,46 @@ def test_late_ambiguous_submission_recomputes_after_human_resolution(
     assert resolved.on_time.value is False
     assert resolved.on_time.evidence != (
         "student not matched, extension cannot be checked"
+    )
+
+
+def test_cs201_match_resolution_leaves_pending_deadline_undecided(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Resolving the emailed student's identity does not decide the disputed deadline."""
+    runtime_dir = tmp_path / "cs201-runtime"
+    build_cs201_runtime(CS201_PACK, runtime_dir)
+    paths = _db_paths(tmp_path)
+    results = run_pipeline(runtime_dir, assess_limit=0, **paths)
+    capsys.readouterr()
+    emailed = next(
+        item
+        for item in results
+        if item.submission.files
+        and item.submission.files[0].original_filename
+        == "Assgn3_22CSE09.pdf"
+    )
+    assert review_queue.has_pending_deadline_decision(
+        emailed.submission.submission_id,
+        paths["review_db_path"],
+    )
+
+    resolved = resolve_match(
+        emailed.submission.submission_id,
+        "CSE/22/009",
+        "ta-7",
+        identity_db_path=paths["identity_db_path"],
+        review_db_path=paths["review_db_path"],
+        audit_db_path=paths["audit_db_path"],
+    )
+
+    assert resolved.state == State.READY_TO_ASSESS
+    assert resolved.student_id.value == "CSE/22/009"
+    assert resolved.on_time.value is None
+    assert resolved.on_time.evidence == "deadline decision pending (professor)"
+    assert review_queue.has_pending_deadline_decision(
+        emailed.submission.submission_id,
+        paths["review_db_path"],
     )
 
 

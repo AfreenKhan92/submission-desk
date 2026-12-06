@@ -394,15 +394,22 @@ def resolve_match(
     submission.extension_until = identity_store.get_extension_grant(
         student.student_id, identity_db_path
     )
-    submission.on_time = check_on_time(
-        submission.received_at.value,
-        submission.assignment_deadline,
-        (
-            submission.extension_until.value
-            if submission.extension_until is not None
-            else None
-        ),
-    )
+    if review_queue.has_pending_deadline_decision(item_id, review_db_path):
+        submission.on_time = Field[bool](
+            value=None,
+            evidence="deadline decision pending (professor)",
+            source="review_queue",
+        )
+    else:
+        submission.on_time = check_on_time(
+            submission.received_at.value,
+            submission.assignment_deadline,
+            (
+                submission.extension_until.value
+                if submission.extension_until is not None
+                else None
+            ),
+        )
     transition(
         submission,
         State.READY_TO_ASSESS,
