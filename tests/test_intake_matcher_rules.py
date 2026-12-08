@@ -294,11 +294,32 @@ def test_pipeline_is_idempotent_routes_ambiguous_match_and_versions(
         True,
     )
     assert submission_count(paths["submission_db_path"]) == 12
+    first_states = {
+        item.submission.submission_id: (
+            item.submission.state.value,
+            item.submission.student_id.value,
+            item.submission.version,
+            item.submission.is_latest,
+            item.submission.on_time.value,
+        )
+        for item in first
+    }
 
     second = run_pipeline(SAMPLE_DIR, assess_limit=0, **paths)
     capsys.readouterr()
     assert len(second) == 12
     assert submission_count(paths["submission_db_path"]) == 12
+    second_states = {
+        item.submission.submission_id: (
+            item.submission.state.value,
+            item.submission.student_id.value,
+            item.submission.version,
+            item.submission.is_latest,
+            item.submission.on_time.value,
+        )
+        for item in second
+    }
+    assert second_states == first_states
     with sqlite3.connect(paths["review_db_path"]) as connection:
         row = connection.execute(
             "SELECT kind FROM review_queue WHERE item_id = ?",

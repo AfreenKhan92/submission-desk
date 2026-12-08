@@ -19,6 +19,7 @@ from submission_desk.assess_cs201 import (
     get_band_drafts,
     load_banded_rubric,
 )
+from submission_desk.agent_runtime import AskFn
 from submission_desk.orchestrator import PipelineItem, run_pipeline
 from submission_desk.states import State, transition
 
@@ -202,6 +203,7 @@ def run_cs201_draft_assessment(
     pipeline_results: list[PipelineItem] | None = None,
     target_student_ids: tuple[str, ...] = TARGET_STUDENT_IDS,
     rubric_csv_path: Path = ROOT / "data" / "cs201" / "course" / "rubric.csv",
+    ask_fn: AskFn | None = None,
 ) -> list[dict]:
     """Run blind banded assessment for the 4 target CS201 students and save draft_ready."""
     db_dir.mkdir(parents=True, exist_ok=True)
@@ -242,6 +244,7 @@ def run_cs201_draft_assessment(
         drafts = assess_blind_token(
             token,
             rubric,
+            ask_fn=ask_fn,
             cache_db_path=cache_db,
             review_db_path=rev_db,
             audit_db_path=aud_db,
