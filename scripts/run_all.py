@@ -24,6 +24,63 @@ from submission_desk.similarity import (
 from submission_desk.triage_agent import triage_messages
 
 
+def build_failures_section(
+    queue_rows,
+    triage_results,
+    help_outcomes,
+    draft_summaries,
+    sim_flags,
+    pipeline_results,
+) -> list[str]:
+    """Render observed run outcomes without describing events that did not occur."""
+    lines: list[str] = []
+    for item_id, kind, reason in queue_rows:
+        lines.append(f"- Review queue `{kind}` for `{item_id}`: {reason}")
+
+    for item in triage_results:
+        value = item.step.value
+        confidence = f"{value.confidence:.2f}" if value is not None else "unavailable"
+        category = item.effective_category or (
+            value.category if value is not None else "unavailable"
+        )
+        detail = f"; reason: {item.step.reason}" if item.step.reason else ""
+        lines.append(
+            f"- Triage `{item.message_id}`: category `{category}`, "
+            f"confidence `{confidence}`, status `{item.step.status}`{detail}."
+        )
+
+    for outcome in help_outcomes:
+        lines.append(
+            f"- Help `{outcome.question_id}`: route `{outcome.route}`, "
+            f"cited lines `{', '.join(map(str, outcome.cited_lines)) or 'none'}`."
+        )
+
+    for summary in draft_summaries:
+        for question in summary["questions"]:
+            reason = f"; reason: {question.reason}" if question.reason else ""
+            lines.append(
+                f"- Draft token `{question.token[:8]}` Q{question.question_no}: "
+                f"status `{question.status}`, confidence `{question.confidence:.2f}`"
+                f"{reason}."
+            )
+
+    for flag in sim_flags:
+        lines.append(
+            f"- Similarity flag `{flag.file_a}` / `{flag.file_b}`: "
+            f"score `{flag.score:.4f}`, note `{flag.note}`."
+        )
+
+    for item in pipeline_results:
+        flags = sorted(set(item.flags) | set(item.submission.flags))
+        if flags:
+            submission_id = item.submission.submission_id
+            lines.append(
+                f"- Pipeline `{submission_id[:8]}`: flags `{', '.join(flags)}`."
+            )
+
+    return lines or ["- No failure events recorded in this run."]
+
+
 def main() -> int:
     """Build runtime pack, run all stages, and write docs/evaluation.md."""
     pack_dir = ROOT / "data" / "cs201"
@@ -152,27 +209,14 @@ def main() -> int:
             "SELECT item_id, kind, reason FROM review_queue ORDER BY kind, item_id"
         ).fetchall()
 
-    failures_lines = [
-        "- **Disputed deadlines held as unknown (`on_time=None`)**:",
-        "  - `Assgn3_22CSE09.pdf` (email from unverified Gmail claiming portal outage): flagged `unverified_sender`, `portal_log_conflicts_with_outage_claim`; routed to `match` + `deadline_decision`.",
-        "  - `Assignment 3.pdf` (WhatsApp submission, sender `'Tanvi'`): flagged `channel_not_accepted` (rule 1.3); routed to `match` (candidates `CSE/22/016`, `CSE/22/028`) + `deadline_decision`.",
-        "  - `A3_Meghna_corrected.pdf` (v2, 10% late superseding on-time v1): default latest-wins applied, `deadline_decision` queued for professor confirmation (rule 2.4).",
-        "- **Incomplete / non-text evidence preserved as unknown**:",
-        "  - `a3_code.py` (`CSE/22/005`, Arjun): `A3_Q1_Q4_handwritten.jpg` attachment leaves `Q1=None`, `Q4=None` instead of marking `False`.",
-        "  - `final_v2.pdf` (`CSE/22/011`, Rohan): missing `Q3` with no image attachment stays `Q3=False`.",
-        "  - `sneha_assignment3.txt` (`CSE/22/019`, Sneha): header typo `CSE/22/091` (not on roster) did not override verified portal login email.",
-        "- **Bounded LLM & validator guardrails**:",
-        "  - Triage `M5` (WhatsApp group export) returned `confidence=0.50 < 0.60` → routed to `low_confidence`.",
-        "  - Help `SQ8` (code request) declined deterministically in code without calling the model (line 27, rule 5.2).",
-        "  - Help `SQ6` (grade weight) and `SQ4` hallucinated-number guard prevented ungrounded answers; `SQ6` routed to `help_question` TA queue.",
-        "  - Draft assessment escalated Aarav `Q1` (`fabricated_output` / quote missing after retry → `professor_to_check`) and Sneha `Q4` (`Poor` + `confidence=0.40` → `professor_to_check`, never an automatic low mark).",
-        "- **Similarity check**:",
-        f"  - Flagged `{sim_flags[0].file_a}` <-> `{sim_flags[0].file_b}` (Jaccard `{sim_flags[0].score:.4f}` ≥ `0.17`) → queued as `similarity_check`."
-        if sim_flags
-        else "  - No similarity pairs flagged.",
-        "",
-        f"Total `review_queue` items recorded: **{len(queue_rows)}**.",
-    ]
+    failures_lines = build_failures_section(
+        queue_rows,
+        triage_results,
+        help_outcomes,
+        draft_summaries,
+        sim_flags,
+        pipeline_results,
+    )
 
     docs_dir = ROOT / "docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
@@ -205,7 +249,7 @@ def main() -> int:
             "",
             sim_report,
             "",
-            "## 6. Failures Caught",
+            "## 6. Failures Caught and Run Outcomes",
             "",
             *failures_lines,
             "",
