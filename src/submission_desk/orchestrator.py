@@ -17,6 +17,7 @@ from submission_desk import (
 )
 from submission_desk.assessor import assess_token
 from submission_desk.blind_export import (
+    BlindExportResult,
     export_to_blind_store,
     split_answer_text,
 )
@@ -81,6 +82,68 @@ def _read_assignment(sample_dir: Path) -> Assignment:
     """Load the assignment instructions used by deterministic rule checks."""
     return Assignment.model_validate_json(
         (sample_dir / "assignment.json").read_text(encoding="utf-8")
+    )
+
+
+def export_resolved_submission(
+    item: PipelineItem,
+    resolved_submission: Submission,
+    runtime_dir: Path,
+    *,
+    identity_db_path: Path | None = None,
+    assessment_db_path: Path | None = None,
+    review_db_path: Path | None = None,
+) -> BlindExportResult:
+    """Apply a saved match to one in-memory intake item and export it immediately."""
+    if item.submission.submission_id != resolved_submission.submission_id:
+        raise ValueError("resolved submission does not match the intake item")
+    submission = item.submission.model_copy(
+        update={
+            "student_id": resolved_submission.student_id,
+            "on_time": resolved_submission.on_time,
+            "extension_until": resolved_submission.extension_until,
+            "version": resolved_submission.version,
+            "is_latest": resolved_submission.is_latest,
+            "state": resolved_submission.state,
+            "stuck_from": resolved_submission.stuck_from,
+        }
+    )
+    item.submission = submission
+    if (
+        submission.state != State.READY_TO_ASSESS
+        or submission.student_id.value is None
+        or submission.is_latest is not True
+    ):
+        raise ValueError("submission must be matched, latest, and ready to assess")
+    if submission.extracted_text is None:
+        raise ValueError("submission has no extracted text to export")
+
+    class_list = _read_class_list(runtime_dir, identity_db_path)
+    student = next(
+        (
+            roster_student
+            for roster_student in class_list
+            if roster_student.student_id == submission.student_id.value
+        ),
+        None,
+    )
+    if student is None:
+        raise ValueError("matched student is missing from the class list")
+
+    assignment = _read_assignment(runtime_dir)
+    course_materials = [assignment.model_dump_json()]
+    notes_path = runtime_dir / "course_notes.md"
+    if notes_path.is_file():
+        course_materials.append(notes_path.read_text(encoding="utf-8"))
+    return export_to_blind_store(
+        submission,
+        student,
+        class_list,
+        split_answer_text(submission.extracted_text),
+        identity_db_path=identity_db_path,
+        assessment_db_path=assessment_db_path,
+        review_db_path=review_db_path,
+        course_materials=course_materials,
     )
 
 

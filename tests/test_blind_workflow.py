@@ -15,14 +15,21 @@ from submission_desk.blind_export import (
     split_answer_text,
 )
 from submission_desk.blind_view import list_assessable
-from submission_desk.orchestrator import PipelineItem, run_pipeline
+from submission_desk.orchestrator import (
+    PipelineItem,
+    export_resolved_submission,
+    run_pipeline,
+)
+from submission_desk.matcher import resolve_match
 from submission_desk.schemas import Field, Student
 from submission_desk.scrubber import build_redaction_terms, scrub
 from submission_desk.states import State
 from scripts.grade_blind import _matches_raw_value
+from scripts.build_cs201_runtime import build as build_cs201_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = ROOT / "data" / "sample"
+CS201_PACK = ROOT / "data" / "cs201"
 
 
 def _class_list() -> list[Student]:
@@ -241,6 +248,66 @@ def test_newer_submission_removes_previously_exported_old_version(
         old_token, paths["assessment_db_path"]
     ) == []
     assert assessment_store.answer_count(paths["assessment_db_path"]) == 4
+
+
+def test_resolved_cs201_submission_exports_blind_answers_idempotently(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime_dir = tmp_path / "cs201-runtime"
+    build_cs201_runtime(CS201_PACK, runtime_dir)
+    paths = {
+        "identity_db_path": tmp_path / "identity.sqlite3",
+        "submission_db_path": tmp_path / "submissions.sqlite3",
+        "assessment_db_path": tmp_path / "assessment.sqlite3",
+        "review_db_path": tmp_path / "review.sqlite3",
+        "audit_db_path": tmp_path / "audit.sqlite3",
+        "trace_path": tmp_path / "trace.log",
+    }
+    results = run_pipeline(runtime_dir, assess_limit=0, **paths)
+    capsys.readouterr()
+    item = next(
+        result
+        for result in results
+        if result.submission.files
+        and result.submission.files[0].original_filename
+        == "Assgn3_22CSE09.pdf"
+    )
+    resolved = resolve_match(
+        item.submission.submission_id,
+        "CSE/22/009",
+        "ta-7",
+        identity_db_path=paths["identity_db_path"],
+        review_db_path=paths["review_db_path"],
+        audit_db_path=paths["audit_db_path"],
+    )
+
+    first_export = export_resolved_submission(
+        item,
+        resolved,
+        runtime_dir,
+        identity_db_path=paths["identity_db_path"],
+        assessment_db_path=paths["assessment_db_path"],
+        review_db_path=paths["review_db_path"],
+    )
+    token = identity_store.blind_export_token(
+        resolved.submission_id, paths["identity_db_path"]
+    )
+    assert token == first_export.token
+    assert len(assessment_store.answers_for_token(token, paths["assessment_db_path"])) == 4
+    first_count = assessment_store.answer_count(paths["assessment_db_path"])
+
+    second_export = export_resolved_submission(
+        item,
+        resolved,
+        runtime_dir,
+        identity_db_path=paths["identity_db_path"],
+        assessment_db_path=paths["assessment_db_path"],
+        review_db_path=paths["review_db_path"],
+    )
+
+    assert second_export.token == token
+    assert assessment_store.answer_count(paths["assessment_db_path"]) == first_count
+    assert len(assessment_store.answers_for_token(token, paths["assessment_db_path"])) == 4
 
 
 def test_not_answered_and_low_confidence_questions_export_without_text(

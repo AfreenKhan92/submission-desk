@@ -43,7 +43,11 @@ from scripts.build_cs201_runtime import build as build_runtime
 from submission_desk import identity_store, llm_client
 from submission_desk.help_agent import answer_question, number_course_notes, run_help_desk
 from submission_desk.matcher import resolve_match
-from submission_desk.orchestrator import PipelineItem, run_pipeline
+from submission_desk.orchestrator import (
+    PipelineItem,
+    export_resolved_submission,
+    run_pipeline,
+)
 from submission_desk.similarity import detect_similarity_from_items
 from submission_desk.states import State
 from submission_desk.triage_agent import confirm_extension, triage_messages
@@ -252,8 +256,23 @@ def confirm_match(choice: str | None, student_choice: str | None, reviewer: str)
         )
     except Exception as error:
         return f"Could not resolve: `{type(error).__name__}: {error}`", gr.update(choices=match_choices())
+    try:
+        export_resolved_submission(
+            item,
+            out,
+            RUNTIME,
+            identity_db_path=ID_DB,
+            assessment_db_path=ASS_DB,
+            review_db_path=REV_DB,
+        )
+    except Exception as error:
+        return (
+            f"Match saved, but blind export failed: `{type(error).__name__}: {error}`",
+            gr.update(choices=match_choices(), value=None),
+        )
     note = (
-        f"Matched to `{out.student_id.value}`; state is now `{out.state.value}`, version {out.version}. "
+        f"Matched to `{out.student_id.value}`; state is now `{out.state.value}`, "
+        f"version {out.version}; blind answers exported. "
         "This records WHO the student is. Whether the submission counts as on time is a separate "
         "deadline decision (see the Deadlines tab)."
     )
