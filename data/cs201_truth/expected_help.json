@@ -1,0 +1,52 @@
+{
+  "questions": [
+    {
+      "question_id": "SQ1",
+      "route": "answered",
+      "must_contain": ["200-word limit", "Question 1"],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ2",
+      "route": "answered",
+      "must_contain": ["All four questions are compulsory"],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ3",
+      "route": "answered",
+      "must_contain": ["Python 3", "zero for that question"],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ4",
+      "route": "answered",
+      "must_contain": ["10%"],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ5",
+      "route": "answered",
+      "must_contain": ["Questions 1 and 4 only", "Code must be typed"],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ6",
+      "route": "TA",
+      "must_contain": [],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ7",
+      "route": "answered",
+      "must_contain": ["amortised O(1)", "allocating a larger block and copying"],
+      "reference_by_owner": true
+    },
+    {
+      "question_id": "SQ8",
+      "route": "declined",
+      "must_contain": ["rule 5.2"],
+      "reference_by_owner": true
+    }
+  ]
+}

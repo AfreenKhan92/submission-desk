@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.approve import DEFAULT_DB_DIR, run_cs201_draft_assessment
 from scripts.build_cs201_runtime import build as build_cs201_runtime
 from scripts.grade_cs201 import _display, _original_filename, _rows_for_submission
+from scripts.grade_cs201_assess import build_report as build_assessment_report
 from submission_desk.help_agent import format_help_table, run_help_desk
 from submission_desk.orchestrator import run_pipeline
 from submission_desk.similarity import (
@@ -186,6 +187,7 @@ def main() -> int:
     draft_summaries = run_cs201_draft_assessment(
         runtime_dir, db_dir, pipeline_results=pipeline_results
     )
+    assessment_report = build_assessment_report(draft_summaries, help_outcomes)
     draft_lines = [
         "| Student | Question | Band | Marks | Status | Quote OK | Confidence |",
         "|---|---|---|---|---|---|---|",
@@ -252,6 +254,10 @@ def main() -> int:
             "## 6. Failures Caught and Run Outcomes",
             "",
             *failures_lines,
+            "",
+            "## 7. Assessor and Help Reference Evaluation",
+            "",
+            assessment_report,
             "",
         ]
     )
