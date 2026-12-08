@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclass_replace
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field as PydanticField
 
 from submission_desk import assessment_store, blind_view
 from submission_desk.agent_runtime import AskFn, StepResult, run_llm_step
+from submission_desk.code_checks import check_code_answer, q1_factual_errors, space_claim_mismatch
 from submission_desk.schemas import BlindAnswer
 
 BandName = Literal["Excellent", "Good", "Partial", "Poor", "unclear"]
@@ -202,8 +203,9 @@ def assess_blind_answer(
     review_db_path: Path | None = None,
     audit_db_path: Path | None = None,
     assessment_db_path: Path | None = None,
+    related_code_answer: str | None = None,
 ) -> QuestionBandDraft:
-    """Assess one blind answer against its rubric bands; never executes code."""
+    """Assess one blind answer using rubric wording or deterministic code checks."""
     if answer.status == "not_answered":
         draft = QuestionBandDraft(
             token=answer.token,
@@ -218,6 +220,34 @@ def assess_blind_answer(
         )
         save_band_draft(draft, assessment_db_path)
         return draft
+
+    if answer.question_no in {2, 3}:
+        code_result = check_code_answer(answer.answer_text, answer.question_no)
+        draft = QuestionBandDraft(
+            token=answer.token,
+            question_no=answer.question_no,
+            band=code_result.suggested_band,
+            evidence_quote="",
+            reason=f"Code-check facts: {code_result.reason}",
+            confidence=1.0 if code_result.all_tests_pass else 0.0,
+            status=code_result.status,
+            suggested_marks=(
+                _suggested_marks_for_band(
+                    answer.question_no, code_result.suggested_band, rubric_rows
+                )
+                if code_result.status == "draft"
+                else None
+            ),
+            quote_ok=True,
+        )
+        save_band_draft(draft, assessment_db_path)
+        return draft
+
+    space_mismatch = (
+        space_claim_mismatch(answer.answer_text, related_code_answer)
+        if answer.question_no == 4 and related_code_answer is not None
+        else None
+    )
 
     if answer.status != "answered" or not answer.answer_text.strip():
         draft = QuestionBandDraft(
@@ -287,18 +317,31 @@ def assess_blind_answer(
             suggested_marks=None,
             quote_ok=val is not None and quote_in_answer(val) is None,
         )
+        if space_mismatch:
+            draft = dataclass_replace(
+                draft,
+                reason=f"{draft.reason}; {space_mismatch}",
+            )
         save_band_draft(draft, assessment_db_path)
         return draft
 
     out = step.value
     quote_ok = quote_in_answer(out) is None
+    factual_errors = (
+        q1_factual_errors(answer.answer_text) if answer.question_no == 1 else ()
+    )
+    band = out.band
+    reason = out.reason
+    if factual_errors and band in {"Excellent", "Good"}:
+        band = "Partial"
+        reason = f"{reason}; deterministic factual checks: {', '.join(factual_errors)}"
     if out.band in {"Poor", "unclear"}:
         draft = QuestionBandDraft(
             token=answer.token,
             question_no=answer.question_no,
-            band=out.band,
+            band=band,
             evidence_quote=out.evidence_quote,
-            reason=f"{out.reason} (escalated: never assign automatic low mark)",
+            reason=f"{reason} (escalated: never assign automatic low mark)",
             confidence=out.confidence,
             status="professor_to_check",
             suggested_marks=None,
@@ -308,15 +351,21 @@ def assess_blind_answer(
         draft = QuestionBandDraft(
             token=answer.token,
             question_no=answer.question_no,
-            band=out.band,
+            band=band,
             evidence_quote=out.evidence_quote,
-            reason=out.reason,
-            confidence=out.confidence,
+            reason=reason,
+            confidence=out.confidence if not space_mismatch else 0.0,
             status="draft",
-            suggested_marks=_suggested_marks_for_band(
-                answer.question_no, out.band, rubric_rows
-            ),
+            suggested_marks=_suggested_marks_for_band(answer.question_no, band, rubric_rows),
             quote_ok=quote_ok,
+        )
+    if space_mismatch:
+        draft = dataclass_replace(
+            draft,
+            reason=f"{draft.reason}; {space_mismatch}",
+            confidence=0.0,
+            status="professor_to_check",
+            suggested_marks=None,
         )
     save_band_draft(draft, assessment_db_path)
     return draft
@@ -354,6 +403,11 @@ def assess_blind_token(
                 review_db_path=review_db_path,
                 audit_db_path=audit_db_path,
                 assessment_db_path=assessment_db_path,
+                related_code_answer=(
+                    answers[3].answer_text
+                    if question_no == 4 and 3 in answers
+                    else ("" if question_no == 4 else None)
+                ),
             )
         )
     return drafts

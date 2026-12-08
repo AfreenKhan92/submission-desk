@@ -300,7 +300,8 @@ def main() -> int:
             for q in item["questions"]:
                 print(
                     f"  Q{q.question_no}: band={q.band} marks={q.suggested_marks} "
-                    f"status={q.status} quote_ok={q.quote_ok} conf={q.confidence:.2f}"
+                    f"status={q.status} quote_ok={q.quote_ok} conf={q.confidence:.2f} "
+                    f"reason={q.reason}"
                 )
         return 0
 
@@ -320,7 +321,8 @@ def main() -> int:
         for q in item["questions"]:
             print(
                 f"  Q{q.question_no}: band={q.band} marks={q.suggested_marks} "
-                f"status={q.status} quote_ok={q.quote_ok} conf={q.confidence:.2f}"
+                f"status={q.status} quote_ok={q.quote_ok} conf={q.confidence:.2f} "
+                f"reason={q.reason}"
             )
         if item["state"] != State.DRAFT_READY.value:
             continue
