@@ -41,6 +41,7 @@ from scripts.approve import (
 )
 from scripts.build_cs201_runtime import build as build_runtime
 from submission_desk import identity_store, llm_client
+from submission_desk import feedback
 from submission_desk.help_agent import answer_question, number_course_notes, run_help_desk
 from submission_desk.matcher import resolve_match
 from submission_desk.orchestrator import (
@@ -458,6 +459,11 @@ def generate_drafts(all_students: bool):
     questions = [q for d in drafts for q in d["questions"]]
     check = sum(q.status == "professor_to_check" for q in questions)
     message = f"Drafts created for {len(drafts)} students. **{check} of {len(questions)} questions need your check.**"
+    class_summary = feedback.get_class_summary(ASS_DB)
+    if class_summary:
+        message += "\n\n**Class summary (counted facts):**\n" + "\n".join(
+            f"- {line}" for line in class_summary
+        )
     if questions and all("OllamaUnavailableError" in (q.reason or "") for q in questions):
         message = (
             "The model was not reachable, so **no marks were produced** (every question is marked professor to check). "
@@ -493,6 +499,12 @@ def draft_details(choice: str | None, reveal: bool):
         f"late penalty **{d['late_penalty_pct']}%**, draft total **{d['final_marks']}**. "
         f"State: `{d['state']}`. Decision so far: `{d['decision']}`."
     )
+    if d["feedback_lines"]:
+        head += "\n\n**Feedback preview (draft only):**\n" + "\n".join(
+            f"- {line}" for line in d["feedback_lines"]
+        )
+    else:
+        head += "\n\n**Feedback preview:** not generated."
     frame = pd.DataFrame(
         [
             {

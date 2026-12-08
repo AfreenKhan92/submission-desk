@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from submission_desk import audit_log, identity_store
+from submission_desk import audit_log, feedback, identity_store
 from submission_desk.assess_cs201 import (
     assess_blind_token,
     compute_final_draft_marks,
@@ -122,6 +122,7 @@ def list_drafts(db_dir: Path) -> list[dict]:
                 "decision": row[8],
                 "state": sub.state.value if sub else "unknown",
                 "questions": drafts,
+                "feedback_lines": feedback.get_feedback_draft(row[2], ass_db),
             }
         )
     return out
@@ -225,6 +226,7 @@ def run_cs201_draft_assessment(
 
     rubric = load_banded_rubric(rubric_csv_path)
     target_set = set(target_student_ids)
+    assessed_drafts = []
     for item in pipeline_results:
         sub = item.submission
         sid = sub.student_id.value
@@ -245,6 +247,7 @@ def run_cs201_draft_assessment(
             audit_db_path=aud_db,
             assessment_db_path=ass_db,
         )
+        assessed_drafts.extend(drafts)
         late_pct = item.lateness.penalty_pct if item.lateness is not None else 0
         q1_over = "q1_over_200_words" in item.flags
         raw_marks, q1_pen, final_marks = compute_final_draft_marks(
@@ -272,6 +275,22 @@ def run_cs201_draft_assessment(
             final_marks=final_marks,
             identity_db_path=id_db,
         )
+        if persisted is not None and persisted.state == State.DRAFT_READY:
+            feedback.save_feedback_draft(
+                token,
+                feedback.build_feedback_lines(drafts),
+                ass_db,
+            )
+    q1_over_limit_count = sum(
+        "q1_over_200_words" in item.flags for item in pipeline_results
+    )
+    feedback.save_class_summary(
+        feedback.build_class_summary(
+            assessed_drafts,
+            q1_over_limit_count=q1_over_limit_count,
+        ),
+        ass_db,
+    )
     return list_drafts(db_dir)
 
 
@@ -303,6 +322,10 @@ def main() -> int:
                     f"status={q.status} quote_ok={q.quote_ok} conf={q.confidence:.2f} "
                     f"reason={q.reason}"
                 )
+            for line in item["feedback_lines"]:
+                print(f"  Feedback preview: {line}")
+        for line in feedback.get_class_summary(args.db_dir / "assessment.sqlite3"):
+            print(f"Class summary: {line}")
         return 0
 
     drafts = list_drafts(args.db_dir)
@@ -324,6 +347,8 @@ def main() -> int:
                 f"status={q.status} quote_ok={q.quote_ok} conf={q.confidence:.2f} "
                 f"reason={q.reason}"
             )
+        for line in item["feedback_lines"]:
+            print(f"  Feedback preview: {line}")
         if item["state"] != State.DRAFT_READY.value:
             continue
         choice = input("Action [approve / edit-mark / reject / skip]: ").strip().lower()
@@ -344,6 +369,8 @@ def main() -> int:
             new_state = apply_decision(item["submission_id"], "reject", args.reviewer, db_dir=args.db_dir)
             print(f"  -> moved to {new_state.value}")
 
+    for line in feedback.get_class_summary(args.db_dir / "assessment.sqlite3"):
+        print(f"Class summary: {line}")
     return 0
 
 
