@@ -136,6 +136,116 @@ def _decline_line(numbered_lines: dict[int, str]) -> int:
     return 1
 
 
+def _find_note_lines(
+    numbered_lines: dict[int, str], fragments: tuple[str, ...]
+) -> tuple[int, ...]:
+    selected: list[int] = []
+    for fragment in fragments:
+        match = next(
+            (
+                line_no
+                for line_no, text in numbered_lines.items()
+                if fragment.casefold() in text.casefold()
+            ),
+            None,
+        )
+        if match is not None and match not in selected:
+            selected.append(match)
+    return tuple(selected)
+
+
+def _topic_router(
+    question: str, numbered_lines: dict[int, str]
+) -> tuple[int, ...]:
+    """Map known course-policy topics to their authoritative numbered lines."""
+    text = question.casefold()
+    if re.search(r"\b(?:word limit|how many words|word count)\b", text):
+        return _find_note_lines(numbered_lines, ("Question 1 has a 200-word limit",))
+    if re.search(r"\b(?:compulsory|must i|skip|leave out|omit)\b", text):
+        return _find_note_lines(numbered_lines, ("All four questions are compulsory",))
+    if re.search(r"\b(?:append|push|stack|resiz|amort|complexity)\b", text):
+        return _find_note_lines(
+            numbered_lines,
+            (
+                "append pushes and pop removes the last item",
+                "keeps spare capacity and grows by allocating a larger block and copying",
+            ),
+        )
+    if re.search(r"\b(?:java|python|programming language|other language)\b", text):
+        return _find_note_lines(
+            numbered_lines,
+            ("Code must be in Python 3", "Other languages get zero for that question"),
+        )
+    if re.search(r"\b(?:late|hours late|penalty|marks lose)\b", text):
+        return _find_note_lines(numbered_lines, ("Late penalty, applied to the total",))
+    if re.search(r"\b(?:extension|extra time|extend the deadline)\b", text):
+        return _find_note_lines(
+            numbered_lines, ("Extensions are granted only", "A request is not an extension")
+        )
+    if re.search(r"\b(?:handwrit|photo|scan|scanned|picture)\b", text):
+        return _find_note_lines(
+            numbered_lines, ("Handwritten answers are allowed for Questions 1 and 4 only",)
+        )
+    if re.search(r"\b(?:copy|copied|copying|classmate|classmates|discuss)\b", text):
+        return _find_note_lines(
+            numbered_lines,
+            ("You may discuss ideas with classmates", "Work that is substantially the same"),
+        )
+    if re.search(r"\b(?:help desk|help assistant|what can you answer|what will you do)\b", text):
+        return _find_note_lines(
+            numbered_lines,
+            (
+                "answers questions about the course rules",
+                "does not give answers or code",
+                "Questions it cannot answer from the course material are passed to the TA",
+            ),
+        )
+    if re.search(r"\b(?:whatsapp|google drive|submission channel|where can i submit)\b", text):
+        return _find_note_lines(numbered_lines, ("WhatsApp, Google Drive links",))
+    return ()
+
+
+def _retrieval_confidence(
+    question: str, retrieved_lines: list[tuple[int, str]]
+) -> float:
+    words = _keywords(question)
+    if not words:
+        return 0.0
+    return max(
+        (len(words & _keywords(line)) / len(words) for _, line in retrieved_lines),
+        default=0.0,
+    )
+
+
+def _citation_supports(answer: str, cited_text: str) -> bool:
+    missing_terms = _keywords(answer) - _keywords(cited_text)
+    answer_numbers = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", answer))
+    cited_numbers = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", cited_text))
+    return not missing_terms and answer_numbers <= cited_numbers
+
+
+def _route_to_ta(
+    question_id: str,
+    question_text: str,
+    retrieved_lines: tuple[int, ...],
+    review_db_path: Path | None,
+) -> HelpOutcome:
+    review_queue.add_item(
+        f"{question_id}:help_question",
+        "help_question",
+        f"{question_id}: {question_text} (unsupported in course notes)",
+        review_db_path,
+    )
+    return HelpOutcome(
+        question_id=question_id,
+        question=question_text,
+        route="TA",
+        answer_or_route="Routed to TA queue (not answered in course notes)",
+        cited_lines=(),
+        retrieved_lines=retrieved_lines,
+    )
+
+
 def answer_question(
     question_id: str,
     question_text: str,
@@ -162,7 +272,25 @@ def answer_question(
             retrieved_lines=(rule_line,),
         )
 
+    routed_lines = _topic_router(question_text, numbered_lines)
+    if routed_lines:
+        return HelpOutcome(
+            question_id=question_id,
+            question=question_text,
+            route="answered",
+            answer_or_route=" ".join(numbered_lines[line_no].strip() for line_no in routed_lines),
+            cited_lines=routed_lines,
+            retrieved_lines=routed_lines,
+        )
+
     top_lines = retrieve_top_lines(question_text, numbered_lines, top_k=3)
+    if _retrieval_confidence(question_text, top_lines) < min_confidence:
+        return _route_to_ta(
+            question_id,
+            question_text,
+            tuple(line_no for line_no, _ in top_lines),
+            review_db_path,
+        )
     retrieved_ids = {line_no for line_no, _ in top_lines}
     context_block = "\n".join(
         f"Line {line_no}: {text}" for line_no, text in top_lines
@@ -189,11 +317,8 @@ def answer_question(
             if not value.cited_line_numbers or not (value.answer or "").strip():
                 return "supported answer must include non-empty answer and cited_line_numbers"
             cited_text = " ".join(numbered_lines[ln] for ln in value.cited_line_numbers)
-            cited_nums = set(re.findall(r"\d+", cited_text))
-            answer_nums = set(re.findall(r"\d+", value.answer or ""))
-            invented = answer_nums - cited_nums - {"1", "2", "3", "4"}
-            if invented:
-                return f"answer contains numbers {sorted(invented)} not present in cited lines"
+            if not _citation_supports(value.answer or "", cited_text):
+                return "answer contains claims not supported by its cited lines"
         return None
 
     step = run_llm_step(
@@ -222,37 +347,28 @@ def answer_question(
             re.IGNORECASE,
         )
     )
-    topic_words = _keywords(question_text) - {"assignment", "cs201", "1", "2", "3", "4"}
-    cited_has_topic = False
-    if isinstance(step.value, HelpReply) and step.value.cited_line_numbers:
-        cited_words = set().union(
-            *(_keywords(numbered_lines[ln]) for ln in step.value.cited_line_numbers)
-        )
-        cited_has_topic = bool(topic_words & cited_words)
     if (
         step.status == "needs_human"
         or not isinstance(step.value, HelpReply)
         or not step.value.supported
         or claims_missing
-        or not cited_has_topic
     ):
-        reason = f"{question_id}: {question_text} (unsupported in course notes)"
-        review_queue.add_item(
-            f"{question_id}:help_question",
-            "help_question",
-            reason,
+        return _route_to_ta(
+            question_id,
+            question_text,
+            tuple(line_no for line_no, _ in top_lines),
             review_db_path,
-        )
-        return HelpOutcome(
-            question_id=question_id,
-            question=question_text,
-            route="TA",
-            answer_or_route="Routed to TA queue (not answered in course notes)",
-            cited_lines=(),
-            retrieved_lines=tuple(ln for ln, _ in top_lines),
         )
 
     reply = step.value
+    cited_text = " ".join(numbered_lines[ln] for ln in reply.cited_line_numbers)
+    if not _citation_supports(reply.answer or "", cited_text):
+        return _route_to_ta(
+            question_id,
+            question_text,
+            tuple(line_no for line_no, _ in top_lines),
+            review_db_path,
+        )
     return HelpOutcome(
         question_id=question_id,
         question=question_text,
