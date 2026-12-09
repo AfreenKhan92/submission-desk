@@ -17,6 +17,7 @@ from scripts.build_cs201_runtime import build as build_cs201_runtime
 from scripts.grade_cs201 import _display, _original_filename, _rows_for_submission
 from scripts.grade_cs201_assess import build_report as build_assessment_report
 from submission_desk.help_agent import format_help_table, run_help_desk
+from submission_desk.feedback import get_class_summary
 from submission_desk.orchestrator import run_pipeline
 from submission_desk.similarity import (
     detect_similarity_from_items,
@@ -220,6 +221,24 @@ def main() -> int:
         pipeline_results,
     )
 
+    feedback_sample = next(
+        (item for item in draft_summaries if item.get("feedback_lines")), None
+    )
+    class_summary = get_class_summary(ass_db)
+    feedback_lines = (
+        [
+            f"Anonymous token `{feedback_sample['token'][:8]}`:",
+            *[f"- {line}" for line in feedback_sample["feedback_lines"]],
+        ]
+        if feedback_sample is not None
+        else ["No token-only feedback sample was recorded."]
+    )
+    class_summary_lines = (
+        [f"- {line}" for line in class_summary]
+        if class_summary
+        else ["- No class summary was recorded."]
+    )
+
     docs_dir = ROOT / "docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     eval_path = docs_dir / "evaluation.md"
@@ -258,6 +277,13 @@ def main() -> int:
             "## 7. Assessor and Help Reference Evaluation",
             "",
             assessment_report,
+            "",
+            "## 8. Anonymous Feedback Sample and Class Summary",
+            "",
+            *feedback_lines,
+            "",
+            "Class summary:",
+            *class_summary_lines,
             "",
         ]
     )

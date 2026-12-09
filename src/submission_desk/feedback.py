@@ -51,53 +51,131 @@ def _code_facts(draft: QuestionBandDraft) -> dict | None:
 def build_feedback_lines(
     drafts: Sequence[QuestionBandDraft],
 ) -> tuple[str, ...]:
-    """Create two or three short lines using only checked bands and code facts."""
+    """Create two or three short feedback lines from verified draft facts."""
     lines: list[str] = []
     for draft in sorted(drafts, key=lambda item: item.question_no):
         facts = _code_facts(draft)
         if facts is not None and draft.question_no == 2:
-            if draft.status == "draft" and facts.get("all_tests_pass") and facts.get("in_place"):
+            if facts.get("all_tests_pass") and facts.get("in_place"):
                 lines.append(
-                    "Q2: Your reverse-list solution passed the empty, single-node, "
-                    "and three-node checks while reusing the original nodes."
+                    "Q2: Your reverse function handled empty, single and longer "
+                    "lists and reused the original nodes. Nicely done."
                 )
             elif facts.get("in_place") is False:
                 lines.append(
-                    "Q2: The returned values were checked, but the original nodes "
-                    "were not all reused; a professor will review this draft."
+                    "Q2: Your function returned the expected values for the "
+                    "three-node check, but created replacement nodes; rewire the "
+                    "original nodes to meet the in-place requirement."
+                )
+            elif facts.get("timed_out"):
+                lines.append(
+                    "Q2: Your reverse function did not finish within the check's "
+                    "time limit; make sure each loop iteration advances to the "
+                    "next node."
+                )
+            elif facts.get("defined") is False:
+                lines.append(
+                    "Q2: The checks could not find a reverse_list function; define "
+                    "that function so its behavior can be tested."
+                )
+            elif facts.get("failed_cases"):
+                cases = ", ".join(str(case) for case in facts["failed_cases"])
+                lines.append(
+                    f"Q2: Your reverse function did not pass the {cases} check(s); "
+                    "trace the pointer updates and verify the returned order."
                 )
             else:
-                lines.append("Q2: The code checks are recorded for professor review.")
-        elif facts is not None and draft.question_no == 3:
-            if draft.status == "draft" and facts.get("all_tests_pass") and facts.get("uses_stack"):
                 lines.append(
-                    "Q3: Your bracket checker passed the balanced and unbalanced "
-                    "cases using a stack."
+                    "Q2: The reverse-list checks need professor review before "
+                    "feedback can be finalized."
+                )
+        elif facts is not None and draft.question_no == 3:
+            if facts.get("all_tests_pass") and facts.get("uses_stack"):
+                lines.append(
+                    "Q3: Your checker passed the balanced, unbalanced and nested "
+                    "bracket cases using a stack. Nicely done."
                 )
             elif facts.get("uses_stack") is False:
+                if facts.get("all_tests_pass"):
+                    lines.append(
+                        "Q3: Your checker passed the tested bracket cases, but no "
+                        "stack was detected; try pushing openers and popping on "
+                        "closers, as the question asks."
+                    )
+                else:
+                    lines.append(
+                        "Q3: The checks did not detect a stack in your checker, as "
+                        "the question asks; try pushing openers and popping on closers."
+                    )
+            elif facts.get("failed_cases"):
+                cases = ", ".join(str(case) for case in facts["failed_cases"])
                 lines.append(
-                    "Q3: The checker did not use a detected stack; a professor "
-                    "will review this draft."
+                    f"Q3: Your checker used a stack but did not pass the {cases} "
+                    "check(s); compare each closer with the opener at the top."
                 )
             else:
-                lines.append("Q3: The code checks are recorded for professor review.")
+                lines.append(
+                    f"Q{draft.question_no}: The code checks need professor review "
+                    "before feedback can be finalized."
+                )
+        elif draft.question_no == 1 and draft.reason.startswith(
+            "Deterministic factual checks: "
+        ):
+            findings = {
+                "linked-list index access claimed O(1)": (
+                    "Your answer states linked-list index access is O(1); "
+                    "reaching an index requires traversal, so revise that "
+                    "complexity claim."
+                ),
+                "array front insertion claimed O(1) without a shift": (
+                    "Your answer claims array front insertion is O(1); later "
+                    "items must shift, so revise the complexity to account for "
+                    "that work."
+                ),
+                "linked lists claimed to use less memory": (
+                    "Your answer says linked lists use less memory, but each node "
+                    "also stores a link; account for that overhead in the "
+                    "comparison."
+                ),
+            }
+            details = [
+                findings.get(finding, "Review this checked complexity claim.")
+                for finding in draft.reason.removeprefix(
+                    "Deterministic factual checks: "
+                ).split(", ")
+            ]
+            lines.append(f"Q1: {' '.join(details)}")
+        elif draft.question_no == 4 and "space claim does not match" in draft.reason:
+            expected_space = (
+                "O(n)" if "expected O(n)" in draft.reason else "the implementation"
+            )
+            lines.append(
+                f"Q4: Your space claim conflicts with the code's {expected_space} "
+                "space use; a professor will review it. Explain how the stack can "
+                "grow with the input."
+            )
+        elif draft.status != "draft" or not draft.quote_ok:
+            lines.append(
+                f"Q{draft.question_no}: Thank you for submitting your answer. "
+                "A professor will review it before any final mark is decided."
+            )
         elif draft.status == "draft" and draft.quote_ok:
             lines.append(
-                f"Q{draft.question_no}: The answer has a quote-verified "
-                f"{draft.band} draft assessment."
+                f"Q{draft.question_no}: Your explanation includes a matching "
+                "supporting quote. Connect the conclusion to a specific step in "
+                "your method to make the reasoning clear."
             )
         else:
             lines.append(
-                f"Q{draft.question_no}: This answer is held for professor review; "
-                "no final mark was assigned."
+                f"Q{draft.question_no}: Thank you for your answer. A professor "
+                "will review it before feedback is finalized."
             )
 
-    unique_lines = list(dict.fromkeys(lines))
-    if len(unique_lines) < 2:
-        unique_lines.append(
-            "These are draft notes for review, not final marks or approved feedback."
+    if len(lines) < 2:
+        lines.append(
+            "These suggestions are for review and do not assign a final mark."
         )
-    return tuple(unique_lines[:3])
+    return tuple(lines[:3])
 
 
 def build_class_summary(

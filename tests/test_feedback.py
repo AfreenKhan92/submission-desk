@@ -2,6 +2,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from scripts import approve
 from scripts.build_cs201_runtime import build as build_cs201_runtime
 from submission_desk import feedback
@@ -74,6 +76,82 @@ def test_feedback_is_short_and_does_not_copy_student_names(tmp_path) -> None:
     assert get_feedback_draft(
         "anonymous-token", tmp_path / "assessment.sqlite3"
     ) == lines
+
+
+def test_feedback_uses_only_checked_code_facts() -> None:
+    drafts = [
+        _draft(
+            2,
+            reason=(
+                'Code-check facts: {"defined": true, "parses": true, '
+                '"all_tests_pass": true, "in_place": true, "failed_cases": []}'
+            ),
+        ),
+        _draft(
+            3,
+            band="Partial",
+            status="professor_to_check",
+            reason=(
+                'Code-check facts: {"defined": true, "parses": true, '
+                '"all_tests_pass": false, "uses_stack": false, '
+                '"failed_cases": ["wrong_nesting"]}'
+            ),
+        ),
+    ]
+
+    lines = build_feedback_lines(drafts)
+
+    assert any(
+        "handled empty, single and longer lists and reused the original nodes"
+        in line
+        for line in lines
+    )
+    assert any(
+        "did not detect a stack" in line
+        and "pushing openers and popping on closers" in line
+        for line in lines
+    )
+    assert all("quote-verified" not in line for line in lines)
+    assert all("Excellent" not in line and "Partial" not in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("band", "status"),
+    [
+        ("Excellent", "draft"),
+        ("Good", "draft"),
+        ("Partial", "draft"),
+        ("Poor", "professor_to_check"),
+        ("unclear", "professor_to_check"),
+    ],
+)
+def test_feedback_example_for_each_band_uses_no_band_label(
+    band: str, status: str
+) -> None:
+    reason = (
+        "Deterministic factual checks: linked-list index access claimed O(1)"
+        if status == "draft"
+        else "answer needs professor review"
+    )
+    lines = build_feedback_lines(
+        [
+            _draft(
+                1,
+                band=band,
+                status=status,
+                reason=reason,
+                evidence_quote="Aarav Banerjee's answer",
+            )
+        ]
+    )
+
+    assert 2 <= len(lines) <= 3
+    assert all(band.casefold() not in line.casefold() for line in lines)
+    assert all("Aarav" not in line and "Banerjee" not in line for line in lines)
+    assert any(
+        "A professor will review it before any final mark is decided" in line
+        for line in lines
+    ) == (status != "draft")
 
 
 def test_class_summary_counts_code_and_rule_facts(tmp_path) -> None:
