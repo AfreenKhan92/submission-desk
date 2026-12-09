@@ -334,7 +334,7 @@ def assess_blind_answer(
     reason = out.reason
     if factual_errors and band in {"Excellent", "Good"}:
         band = "Partial"
-        reason = f"{reason}; deterministic factual checks: {', '.join(factual_errors)}"
+        reason = f"Deterministic factual checks: {', '.join(factual_errors)}"
     if out.band in {"Poor", "unclear"}:
         draft = QuestionBandDraft(
             token=answer.token,

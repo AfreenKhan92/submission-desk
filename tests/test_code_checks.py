@@ -5,6 +5,7 @@ from submission_desk.assess_cs201 import (
     BandAssessmentOutput,
     RubricBand,
     assess_blind_answer,
+    get_band_drafts,
 )
 from submission_desk.code_checks import (
     check_code_answer,
@@ -184,10 +185,11 @@ def test_q1_error_caps_model_band_at_partial(tmp_path: Path) -> None:
         return schema(
             band="Good",
             evidence_quote="Index access in a linked list is O(1).",
-            reason="The answer is mostly correct.",
+            reason="Correct on all three points.",
             confidence=0.9,
         )
 
+    db_path = tmp_path / "assessment.sqlite3"
     draft = assess_blind_answer(
         BlindAnswer(
             token="q1-token",
@@ -200,11 +202,16 @@ def test_q1_error_caps_model_band_at_partial(tmp_path: Path) -> None:
             RubricBand(1, 20, "Partial", "5-10", "Factual error."),
         ],
         ask_fn=answer_q1,
-        assessment_db_path=tmp_path / "assessment.sqlite3",
+        assessment_db_path=db_path,
     )
 
     assert draft.band == "Partial"
-    assert "linked-list index access claimed O(1)" in draft.reason
+    expected_reason = (
+        "Deterministic factual checks: linked-list index access claimed O(1)"
+    )
+    assert draft.reason.startswith(expected_reason)
+    assert "correct on all three points" not in draft.reason.casefold()
+    assert get_band_drafts("q1-token", db_path)[0].reason == draft.reason
 
 
 def test_q4_space_mismatch_forces_professor_review(tmp_path: Path) -> None:
