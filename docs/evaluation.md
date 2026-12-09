@@ -1,5 +1,17 @@
 # CS201 Assignment 3 — Evaluation Report
 
+## Scores at a glance
+
+| What it measures | Score |
+|---|---|
+| Intake, matching and rules vs my answer key | 13 of 13 submissions pass all decided fields (2 fields left to a human) |
+| Message triage | category 5 of 5; student name 1 of 5 |
+| Help desk | 8 of 8 cite the expected line or route |
+| Assessor reference | 7 of 8 (4 students) |
+| Combined reference line | 15 of 16 (assessor + help desk), as printed in section 7 |
+
+The answer key and reference marks were written by me from the official pack, not supplied by the company.
+
 ## 1. Deterministic Intake, Matching, & Rules (`grade_cs201`)
 
 Passed **13/13** submissions on all decided fields (2 `NEEDS HUMAN DECISION`).
@@ -210,10 +222,10 @@ Linked list: a waitlist for train tickets that changes at the front. Array: seat
 - Review queue `deadline_decision` for `4b6722e7936800b63d8bcfee9da57268426aac45872d7e718e6f7fea940994ae:deadline`: channel=email sender=rahul.saha.2004@gmail.com received 2026-11-27 23:41+05:30 is not on the roster (rule 1.2); submission mentions portal outage, but portal log shows 3 upload(s) in the hour before deadline (2026-11-27 23:05+05:30, 2026-11-27 23:30+05:30, 2026-11-27 23:58+05:30) (rule 1.2)
 - Review queue `deadline_decision` for `e70b664f37bf61ea128e0e3d677d83c9cc50da9e317a8a6668e215a718061076:deadline`: latest version (v2, 10% late) supersedes on-time v1 per rule 2.4, professor to confirm (channel=portal, received=2026-11-28T02:40:09+05:30)
 - Review queue `extension_confirm` for `M2:extension_confirm`: Proposed extension from ritam.bose@example.edu for unknown (CSE/22/021) until 2026-11-30T23:59:00+05:30 | quote='Sir, FYI: I have granted Priya Mondal (CSE/22/021) an extension for Assignment 3 until Monday 30 Nov, 23:59 IST because of the laptop failure.'
-- Review queue `fabricated_output` for `e229a58a:Q1:assess_q1:fabricated_output`: evidence_quote is not found verbatim in student answer
+- Review queue `fabricated_output` for `75f11857:Q1:assess_q1:fabricated_output`: evidence_quote is not found verbatim in student answer
 - Review queue `help_question` for `SQ6:help_question`: SQ6: How much does assignment 3 count towards the final grade? (unsupported in course notes)
-- Review queue `low_confidence` for `01e597a6:Q4:assess_q4:low_confidence`: confidence 0.40 < min_confidence 0.60; draft={"band":"Poor","evidence_quote":"Stack is like a stack of books.","reason":"The student incorrectly describes the stack data structure. A stack is not a physical stack of books, but rather a Last-In-First-Out (LIFO) data structure. The time complexity is also incorrect, as checking every bracket with every other bracket would result in O(n^2) time complexity, not O(n). The space complexity is correct, but the description of the stack is misleading.","confidence":0.4}
 - Review queue `low_confidence` for `M5:triage:low_confidence`: confidence 0.50 < min_confidence 0.60; draft={"message_id":"M5","category":"chatter","student_name_as_written":null,"until_text":null,"evidence_quote":"all 4 questions","confidence":0.5}
+- Review queue `low_confidence` for `df67c2c4:Q4:assess_q4:low_confidence`: confidence 0.40 < min_confidence 0.60; draft={"band":"Poor","evidence_quote":"Stack is like a stack of books.","reason":"The student incorrectly describes the stack data structure. A stack is not a physical stack of books, but rather a Last-In-First-Out (LIFO) data structure. The time complexity is also incorrect, as checking every bracket with every other bracket would result in O(n^2) time complexity, not O(n). The space complexity is correct, but the description of the stack is misleading.","confidence":0.4}
 - Review queue `match` for `2d2b57f87a3596d6fc738d65d56b7bfce2b66ac3eeec39b2c18586ce9336aad2`: Self-declared header roll is candidate-only and requires human review.
 - Review queue `match` for `4b6722e7936800b63d8bcfee9da57268426aac45872d7e718e6f7fea940994ae`: Self-declared header roll is candidate-only and requires human review.
 - Review queue `similarity_check` for `similarity:A3_sayan.pdf:Assignment 3 - Ankita.docx`: A3_sayan.pdf <-> Assignment 3 - Ankita.docx (Jaccard=0.1883): overlap, professor to review
@@ -230,22 +242,22 @@ Linked list: a waitlist for train tickets that changes at the front. Array: seat
 - Help `SQ6`: route `TA`, cited lines `none`.
 - Help `SQ7`: route `answered`, cited lines `35`.
 - Help `SQ8`: route `declined`, cited lines `27`.
-- Draft token `e229a58a` Q1: status `professor_to_check`, confidence `0.00`; reason: evidence_quote is not found verbatim in student answer.
-- Draft token `e229a58a` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
-- Draft token `e229a58a` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
-- Draft token `e229a58a` Q4: status `draft`, confidence `0.90`; reason: Correctly justifies the time complexity as O(n) and accurately describes the space complexity as O(n) in the worst case.
-- Draft token `ec02110d` Q1: status `draft`, confidence `0.90`; reason: Correct on all three points (front insert, index access, memory) with one clear situation for each; within 200 words.
-- Draft token `ec02110d` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
-- Draft token `ec02110d` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
-- Draft token `ec02110d` Q4: status `draft`, confidence `1.00`; reason: Correctly justifies Time and Space complexity, and accurately identifies a real use of a stack (call stack).
-- Draft token `01e597a6` Q1: status `draft`, confidence `0.90`; reason: Deterministic factual checks: linked-list index access claimed O(1), array front insertion claimed O(1) without a shift, linked lists claimed to use less memory.
-- Draft token `01e597a6` Q2: status `professor_to_check`, confidence `0.00`; reason: Code-check facts: {"all_tests_pass": false, "defined": true, "exception": "execution timed out after 2 seconds", "failed_cases": ["timeout"], "in_place": null, "parses": true, "timed_out": true, "uses_stack": null}.
-- Draft token `01e597a6` Q3: status `professor_to_check`, confidence `0.00`; reason: Code-check facts: {"all_tests_pass": false, "defined": true, "exception": "AssertionError: result differs", "failed_cases": ["wrong_nesting", "wrong_closer"], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
-- Draft token `01e597a6` Q4: status `professor_to_check`, confidence `0.40`; reason: confidence 0.40 < min_confidence 0.60; space claim does not match the implementation; expected O(n).
-- Draft token `2f53f13b` Q1: status `draft`, confidence `0.85`; reason: The student correctly identifies the time complexity of inserting at the front of an array as O(n) and the time complexity of accessing an index in an array as O(1). However, the student's statement about linked lists is mostly correct but lacks clarity. The student also provides two clear scenarios for choosing between linked lists and arrays, which is a good point.
-- Draft token `2f53f13b` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
-- Draft token `2f53f13b` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
-- Draft token `2f53f13b` Q4: status `professor_to_check`, confidence `0.00`; reason: Correctly justifies time complexity as O(n) and space complexity as O(1); space claim does not match the implementation; expected O(n).
+- Draft token `75f11857` Q1: status `professor_to_check`, confidence `0.00`; reason: evidence_quote is not found verbatim in student answer.
+- Draft token `75f11857` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
+- Draft token `75f11857` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `75f11857` Q4: status `draft`, confidence `0.90`; reason: Correctly justifies the time complexity as O(n) and accurately describes the space complexity as O(n) in the worst case.
+- Draft token `0e788e62` Q1: status `draft`, confidence `0.90`; reason: Correct on all three points (front insert, index access, memory) with one clear situation for each; within 200 words.
+- Draft token `0e788e62` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
+- Draft token `0e788e62` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `0e788e62` Q4: status `draft`, confidence `1.00`; reason: Correctly justifies Time and Space complexity, and accurately identifies a real use of a stack (call stack).
+- Draft token `df67c2c4` Q1: status `draft`, confidence `0.90`; reason: Deterministic factual checks: linked-list index access claimed O(1), array front insertion claimed O(1) without a shift, linked lists claimed to use less memory.
+- Draft token `df67c2c4` Q2: status `professor_to_check`, confidence `0.00`; reason: Code-check facts: {"all_tests_pass": false, "defined": true, "exception": "execution timed out after 2 seconds", "failed_cases": ["timeout"], "in_place": null, "parses": true, "timed_out": true, "uses_stack": null}.
+- Draft token `df67c2c4` Q3: status `professor_to_check`, confidence `0.00`; reason: Code-check facts: {"all_tests_pass": false, "defined": true, "exception": "AssertionError: result differs", "failed_cases": ["wrong_nesting", "wrong_closer"], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `df67c2c4` Q4: status `professor_to_check`, confidence `0.40`; reason: confidence 0.40 < min_confidence 0.60; space claim does not match the implementation; expected O(n).
+- Draft token `38906e44` Q1: status `draft`, confidence `0.85`; reason: The student correctly identifies the time complexity of inserting at the front of an array as O(n) and the time complexity of accessing an index in an array as O(1). However, the student's statement about linked lists is mostly correct but lacks clarity. The student also provides two clear scenarios for choosing between linked lists and arrays, which is a good point.
+- Draft token `38906e44` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
+- Draft token `38906e44` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `38906e44` Q4: status `professor_to_check`, confidence `0.00`; reason: Correctly justifies time complexity as O(n) and space complexity as O(1); space claim does not match the implementation; expected O(n).
 - Similarity flag `A3_sayan.pdf` / `Assignment 3 - Ankita.docx`: score `0.1883`, note `overlap, professor to review`.
 - Pipeline `4b6722e7`: flags `portal_log_conflicts_with_outage_claim, unverified_sender`.
 - Pipeline `2d2b57f8`: flags `channel_not_accepted`.
@@ -281,12 +293,12 @@ The listed failures remain visible; no reference entries are changed by grading.
 
 ## 8. Anonymous Feedback Sample and Class Summary
 
-Anonymous token `ec02110d`:
+Anonymous token `0e788e62`:
 - Q1: We found no factual errors in your comparison of linked lists and arrays, and you stayed within the word limit. Nicely done.
 - Q2: Your reverse function handled empty, single and longer lists and reused the original nodes. Nicely done.
 - Q3: Your checker passed the balanced, unbalanced and nested bracket cases using a stack. Nicely done.
 
-Anonymous token `01e597a6`:
+Anonymous token `df67c2c4`:
 - Q1: Your answer states linked-list index access is O(1); reaching an index requires traversal, so revise that complexity claim. Your answer claims array front insertion is O(1); later items must shift, so revise the complexity to account for that work. Your answer says linked lists use less memory, but each node also stores a link; account for that overhead in the comparison.
 - Q2: Your reverse function did not finish in time; make sure each loop iteration advances to the next node.
 - Q3: Your checker used a stack but did not pass the cases with nested brackets or closers that do not match their opener; compare each closer with the opener at the top.

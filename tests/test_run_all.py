@@ -1,7 +1,11 @@
 import re
 from pathlib import Path
 
-from scripts.run_all import build_feedback_sample_lines, build_failures_section
+from scripts.run_all import (
+    build_feedback_sample_lines,
+    build_failures_section,
+    build_scores_at_a_glance_lines,
+)
 from submission_desk import feedback
 from submission_desk.assess_cs201 import QuestionBandDraft
 
@@ -184,3 +188,79 @@ def test_draft_reason_does_not_end_with_duplicate_period() -> None:
         "- Draft token `12345678` Q4: status `draft`, confidence `0.90`; "
         "reason: A checked reason."
     ]
+
+
+def test_scores_at_a_glance_uses_dynamic_run_counts() -> None:
+    report = "\n".join(
+        [
+            "| Assessment | Question | Expected band(s) | Actual band/status | Result |",
+            "|---|---:|---|---|---|",
+            "| Sneha | Q1 | Partial | Partial/draft | PASS |",
+            "| Aarav | Q1 | Good | unclear/professor_to_check | FAIL (expected Good; got unclear) |",
+            "",
+            "| Help question | Expected route/content | Actual route/content | Result |",
+            "|---|---|---|---|",
+            "| SQ1 | answered | answered | PASS |",
+            "| SQ2 | answered | answered | PASS |",
+            "| SQ3 | answered | TA | FAIL (expected answered; got TA) |",
+            "",
+            "Overall reference agreement: **3/5 (60.0%)**.",
+        ]
+    )
+    lines = build_scores_at_a_glance_lines(
+        passed_subs=10,
+        total_subs=12,
+        decision_count=3,
+        triage_correct=4,
+        triage_student_correct=2,
+        triage_total=5,
+        student_count=4,
+        assessment_report=report,
+    )
+    text = "\n".join(lines)
+    assert "## Scores at a glance" in lines[0]
+    assert "| 10 of 12 submissions pass all decided fields (3 fields left to a human) |" in text
+    assert "| category 4 of 5; student name 2 of 5 |" in text
+    assert "| 2 of 3 cite the expected line or route |" in text
+    assert "| 1 of 2 (4 students) |" in text
+    assert "| 3 of 5 (assessor + help desk), as printed in section 7 |" in text
+    assert (
+        "The answer key and reference marks were written by me from the official pack, "
+        "not supplied by the company."
+    ) in lines
+
+
+def test_generated_evaluation_starts_with_scores_and_matches_section7() -> None:
+    eval_path = Path(__file__).resolve().parents[1] / "docs" / "evaluation.md"
+    if not eval_path.is_file():
+        return
+    content = eval_path.read_text(encoding="utf-8")
+    lines = content.splitlines()
+    assert lines[0] == "# CS201 Assignment 3 — Evaluation Report"
+    assert lines[2] == "## Scores at a glance"
+    assert lines[4] == "| What it measures | Score |"
+    sec1_idx = lines.index("## 1. Deterministic Intake, Matching, & Rules (`grade_cs201`)")
+    top_block = "\n".join(lines[:sec1_idx])
+    assert (
+        "The answer key and reference marks were written by me from the official pack, "
+        "not supplied by the company."
+    ) in top_block
+
+    combined_match = re.search(
+        r"\|\s*Combined reference line\s*\|\s*(\d+) of (\d+) \(assessor \+ help desk\), as printed in section 7\s*\|",
+        top_block,
+    )
+    assert combined_match is not None
+
+    sec7_start = content.index("## 7.")
+    sec8_start = content.index("## 8.")
+    section7 = content[sec7_start:sec8_start]
+    sec7_match = re.search(
+        r"Overall reference agreement:\s*\*\*(\d+)/(\d+)\s*\(",
+        section7,
+    )
+    assert sec7_match is not None
+    assert (combined_match.group(1), combined_match.group(2)) == (
+        sec7_match.group(1),
+        sec7_match.group(2),
+    )

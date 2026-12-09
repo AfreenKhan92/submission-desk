@@ -187,6 +187,79 @@ def build_feedback_sample_lines(draft_summaries: list[dict]) -> list[str]:
     return lines
 
 
+def _triage_student_matches(actual: str | None, expected: str | None) -> bool:
+    if expected is None:
+        return actual is None
+    if not actual:
+        return False
+    norm_actual = " ".join(actual.split()).casefold()
+    norm_expected = " ".join(expected.split()).casefold()
+    return norm_actual == norm_expected or norm_expected in norm_actual
+
+
+def _count_reference_table_passes(assessment_report: str) -> tuple[int, int, int, int]:
+    """Count PASS/total rows in section 7's assessor and help reference tables."""
+    section: str | None = None
+    assessor_passed = 0
+    assessor_total = 0
+    help_passed = 0
+    help_total = 0
+    for raw_line in assessment_report.splitlines():
+        line = raw_line.strip()
+        if line.startswith("| Assessment |"):
+            section = "assessor"
+            continue
+        if line.startswith("| Help question |"):
+            section = "help"
+            continue
+        if not line.startswith("|"):
+            if line:
+                section = None
+            continue
+        if line.startswith("|---"):
+            continue
+        is_pass = line.endswith("| PASS |")
+        if section == "assessor":
+            assessor_total += 1
+            assessor_passed += int(is_pass)
+        elif section == "help":
+            help_total += 1
+            help_passed += int(is_pass)
+    return assessor_passed, assessor_total, help_passed, help_total
+
+
+def build_scores_at_a_glance_lines(
+    *,
+    passed_subs: int,
+    total_subs: int,
+    decision_count: int,
+    triage_correct: int,
+    triage_student_correct: int,
+    triage_total: int,
+    student_count: int,
+    assessment_report: str,
+) -> list[str]:
+    """Build the top-of-report 'Scores at a glance' table from this run's results."""
+    assessor_passed, assessor_total, help_passed, help_total = (
+        _count_reference_table_passes(assessment_report)
+    )
+    combined_passed = assessor_passed + help_passed
+    combined_total = assessor_total + help_total
+    return [
+        "## Scores at a glance",
+        "",
+        "| What it measures | Score |",
+        "|---|---|",
+        f"| Intake, matching and rules vs my answer key | {passed_subs} of {total_subs} submissions pass all decided fields ({decision_count} fields left to a human) |",
+        f"| Message triage | category {triage_correct} of {triage_total}; student name {triage_student_correct} of {triage_total} |",
+        f"| Help desk | {help_passed} of {help_total} cite the expected line or route |",
+        f"| Assessor reference | {assessor_passed} of {assessor_total} ({student_count} students) |",
+        f"| Combined reference line | {combined_passed} of {combined_total} (assessor + help desk), as printed in section 7 |",
+        "",
+        "The answer key and reference marks were written by me from the official pack, not supplied by the company.",
+    ]
+
+
 def main() -> int:
     """Build runtime pack, run all stages, and write docs/evaluation.md."""
     pack_dir = ROOT / "data" / "cs201"
@@ -259,6 +332,7 @@ def main() -> int:
         "|---|---|---|---|---|---|---|---|",
     ]
     triage_correct = 0
+    triage_student_correct = 0
     for item in triage_results:
         val = item.step.value
         cat = item.effective_category or (val.category if val else None)
@@ -269,10 +343,15 @@ def main() -> int:
             else (val.until_text if val else None)
         )
         conf = f"{val.confidence:.2f}" if val else "-"
-        exp_cat = exp_triage[item.message_id]["category"]
+        expected_entry = exp_triage[item.message_id]
+        exp_cat = expected_entry["category"]
         matched = cat == exp_cat
         if matched:
             triage_correct += 1
+        if _triage_student_matches(
+            student, expected_entry.get("student_name_as_written")
+        ):
+            triage_student_correct += 1
         triage_lines.append(
             f"| `{item.message_id}` | `{cat}` | `{student}` | `{until_str}` | "
             f"`{item.quote_ok}` | `{conf}` | `{item.step.status}` | `{exp_cat}` ({'MATCH' if matched else 'MISMATCH'}) |"
@@ -333,12 +412,25 @@ def main() -> int:
         else ["- No class summary was recorded."]
     )
 
+    scores_lines = build_scores_at_a_glance_lines(
+        passed_subs=passed_subs,
+        total_subs=len(truth["submissions"]),
+        decision_count=decision_count,
+        triage_correct=triage_correct,
+        triage_student_correct=triage_student_correct,
+        triage_total=len(triage_results),
+        student_count=len(draft_summaries),
+        assessment_report=assessment_report,
+    )
+
     docs_dir = ROOT / "docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     eval_path = docs_dir / "evaluation.md"
     eval_doc = "\n".join(
         [
             "# CS201 Assignment 3 — Evaluation Report",
+            "",
+            *scores_lines,
             "",
             "## 1. Deterministic Intake, Matching, & Rules (`grade_cs201`)",
             "",
