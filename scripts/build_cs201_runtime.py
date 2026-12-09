@@ -43,12 +43,24 @@ def extract_text(path: Path) -> tuple[str, str]:
     if suffix == ".pdf":
         head = path.read_bytes()[:5]
         if head != b"%PDF-":
-            return read_text(path), "not a real PDF; read as plain text"
+            return "", "not a valid PDF; no extractable text, needs human"
         import pdfplumber  # layout=True keeps code indentation
 
-        with pdfplumber.open(path) as pdf:
-            pages = [page.extract_text(layout=True) or "" for page in pdf.pages]
-        return "\n".join(pages), "pdfplumber layout=True"
+        from pdfplumber.utils.exceptions import PdfminerException
+
+        try:
+            with pdfplumber.open(path) as pdf:
+                pages = [page.extract_text(layout=True) or "" for page in pdf.pages]
+        except (OSError, ValueError, PdfminerException) as error:
+            return (
+                "",
+                f"PDF extraction failed ({type(error).__name__}); "
+                "no extractable text, needs human",
+            )
+        text = "\n".join(pages)
+        if not text.strip():
+            return "", "no extractable text, needs human"
+        return text, "pdfplumber layout=True"
     if suffix == ".docx":
         try:
             import docx

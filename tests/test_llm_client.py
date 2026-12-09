@@ -46,7 +46,9 @@ def test_valid_output_is_parsed_and_request_uses_schema(
     assert request["format"] == Decision.model_json_schema()
     assert request["options"] == {"temperature": 0, "seed": 42}
     assert request["system"] == "Answer with a decision."
-    assert kwargs["timeout"] == 120.0
+    assert isinstance(kwargs["timeout"], httpx.Timeout)
+    assert kwargs["timeout"].connect == llm_client.CONNECT_TIMEOUT_SECONDS
+    assert kwargs["timeout"].read == llm_client.REQUEST_TIMEOUT_SECONDS
     post.assert_called_once()
 
 

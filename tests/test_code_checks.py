@@ -1,5 +1,10 @@
 from pathlib import Path
+import importlib
+import sys
 
+import pytest
+
+from submission_desk import code_checks
 from submission_desk import assessment_store
 from submission_desk.assess_cs201 import (
     BandAssessmentOutput,
@@ -128,6 +133,49 @@ def test_non_parsing_answer_routes_to_professor() -> None:
     assert not result.parses
     assert result.status == "professor_to_check"
     assert result.suggested_band == "unclear"
+
+
+def test_code_checks_import_and_run_after_platform_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    current_platform = sys.platform
+    monkeypatch.setattr(sys, "platform", "darwin")
+    importlib.reload(code_checks)
+    monkeypatch.setattr(sys, "platform", current_platform)
+
+    result = code_checks.check_code_answer(IN_PLACE_REVERSE, 2)
+
+    assert result.all_tests_pass
+
+
+def test_hostile_student_code_is_flagged_or_stopped() -> None:
+    infinite = check_code_answer(
+        "def reverse_list(head):\n    while True:\n        pass\n", 2
+    )
+    huge_print = check_code_answer(
+        "def reverse_list(head):\n"
+        "    while True:\n"
+        "        print('x')\n",
+        2,
+    )
+    input_call = check_code_answer(
+        "def reverse_list(head):\n    return input()\n", 2
+    )
+    unsafe_import = check_code_answer(
+        'import os\nos.system("echo x")\n'
+        "def reverse_list(head):\n    return head\n",
+        2,
+    )
+    syntax_error = check_code_answer("def reverse_list(:\n    pass\n", 2)
+
+    assert infinite.status == "professor_to_check"
+    assert infinite.timed_out
+    assert huge_print.status == "professor_to_check"
+    assert input_call.status == "professor_to_check"
+    assert "NameError" in (input_call.exception or "")
+    assert unsafe_import.status == "professor_to_check"
+    assert "unsupported import" in unsafe_import.reason
+    assert not syntax_error.parses
 
 
 def test_code_questions_do_not_call_the_model(tmp_path: Path) -> None:

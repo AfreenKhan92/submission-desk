@@ -159,6 +159,13 @@ def run_llm_step(
     key = _cache_key(agent, prompt)
     cached = _load_cached(key, schema, cache_db_path)
     if cached is not None:
+        if cached.reason == "model unavailable" and cached.status == "needs_human":
+            review_queue.add_item(
+                f"{subject_id}:{agent}:model_failure",
+                "model_failure",
+                "model unavailable",
+                review_db_path,
+            )
         return cached
 
     caller = ask_fn or llm_client.ask_structured
@@ -178,9 +185,33 @@ def run_llm_step(
                 if isinstance(raw_result, schema)
                 else schema.model_validate(raw_result)
             )
+        except llm_client.OllamaUnavailableError:
+            reason = "model unavailable"
+            _record_attempt(
+                agent=agent,
+                subject_id=subject_id,
+                attempt=attempt,
+                outcome="model_unavailable",
+                detail=reason,
+                trace_lines=trace_lines,
+                audit_db_path=audit_db_path,
+            )
+            review_queue.add_item(
+                f"{subject_id}:{agent}:model_failure",
+                "model_failure",
+                reason,
+                review_db_path,
+            )
+            result = StepResult(
+                status="needs_human",
+                value=None,
+                reason=reason,
+                trace=tuple(trace_lines),
+            )
+            _save_cached(key, agent, result, cache_db_path)
+            return result
         except (
             llm_client.LLMOutputError,
-            llm_client.OllamaUnavailableError,
             ValidationError,
             ValueError,
         ) as error:

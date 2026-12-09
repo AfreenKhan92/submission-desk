@@ -633,6 +633,8 @@ def run_pipeline(
             current_step = "rules"
             if submission.extracted_text is None:
                 raise ValueError("intake did not produce submission text")
+            if not submission.extracted_text.strip():
+                raise ValueError("no extractable text, needs human")
             received_at = submission.received_at.value
             extension_until_value = (
                 submission.extension_until.value

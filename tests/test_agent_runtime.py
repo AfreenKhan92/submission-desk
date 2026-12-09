@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from submission_desk.agent_runtime import run_llm_step
-from submission_desk.llm_client import LLMOutputError
+from submission_desk.llm_client import LLMOutputError, OllamaUnavailableError
 
 
 class FakeOutput(BaseModel):
@@ -130,3 +130,37 @@ def test_low_confidence_queues_with_draft(tmp_path: Path) -> None:
     assert len(rows) == 1
     assert rows[0][0] == "low_confidence"
     assert "real quote" in rows[0][1]
+
+
+def test_model_unavailable_is_queued_once_for_each_subject(tmp_path: Path) -> None:
+    calls = 0
+
+    def unavailable(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        raise OllamaUnavailableError("connection refused")
+
+    paths = _paths(tmp_path)
+    results = [
+        run_llm_step(
+            "triage",
+            "same prompt",
+            FakeOutput,
+            subject_id=subject_id,
+            ask_fn=unavailable,
+            **paths,
+        )
+        for subject_id in ("sub-a", "sub-b")
+    ]
+
+    assert calls == 1
+    assert all(result.status == "needs_human" for result in results)
+    assert all(result.reason == "model unavailable" for result in results)
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        rows = connection.execute(
+            "SELECT item_id, kind, reason FROM review_queue ORDER BY item_id"
+        ).fetchall()
+    assert rows == [
+        ("sub-a:triage:model_failure", "model_failure", "model unavailable"),
+        ("sub-b:triage:model_failure", "model_failure", "model unavailable"),
+    ]

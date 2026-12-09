@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import ctypes
 import json
 import re
 import subprocess
@@ -335,13 +334,20 @@ def _attach_windows_job(process: subprocess.Popen[str]) -> Any:
 
 
 def _posix_limits() -> None:
-    import resource
+    try:
+        import resource
+    except ImportError:
+        return
 
-    resource.setrlimit(resource.RLIMIT_CPU, (2, 2))
-    resource.setrlimit(
-        resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES)
+    limits = (
+        ("RLIMIT_CPU", 2),
+        ("RLIMIT_AS", MEMORY_LIMIT_BYTES),
+        ("RLIMIT_NOFILE", 16),
     )
-    resource.setrlimit(resource.RLIMIT_NOFILE, (16, 16))
+    for name, value in limits:
+        limit = getattr(resource, name, None)
+        if limit is not None:
+            resource.setrlimit(limit, (value, value))
 
 
 def _run_isolated(
@@ -368,7 +374,7 @@ def _run_isolated(
                 subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             ),
         )
-    except OSError as error:
+    except (OSError, subprocess.SubprocessError) as error:
         return {
             "defined": False,
             "all_tests_pass": False,
@@ -408,9 +414,10 @@ def _run_isolated(
         }
     finally:
         if job is not None:
-            import ctypes
+            if sys.platform == "win32":
+                import ctypes
 
-            ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(job)
+                ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(job)
     try:
         result = json.loads(stdout)
     except json.JSONDecodeError:

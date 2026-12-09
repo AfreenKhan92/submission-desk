@@ -38,7 +38,10 @@ from submission_desk.rules import (
 from submission_desk.schemas import Assignment, Field, Student
 from submission_desk.states import State
 from submission_desk.submission_store import submission_count
-from scripts.build_cs201_runtime import build as build_cs201_runtime
+from scripts.build_cs201_runtime import (
+    build as build_cs201_runtime,
+    extract_text,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = ROOT / "data" / "sample"
@@ -377,6 +380,65 @@ def test_low_confidence_ocr_keeps_answers_unknown(
     assert submission.low_confidence is True
     assert set(submission.questions_answered) == {1, 2, 3, 4}
     assert all(field.value is None for field in submission.questions_answered.values())
+
+
+def test_empty_submission_is_stuck_for_human_review_not_unanswered(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime_dir = tmp_path / "runtime"
+    shutil.copytree(SAMPLE_DIR, runtime_dir)
+    payload = runtime_dir / "submissions" / "13_empty.txt"
+    payload.write_text("", encoding="utf-8")
+    (runtime_dir / "submissions" / "13_empty.txt.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "portal",
+                "source_message_id": "empty-submission",
+                "received_at": "2026-11-27T18:00:00+05:30",
+                "raw_sender_or_email_header": "",
+                "original_filename": "empty.txt",
+            }
+        ),
+        encoding="utf-8",
+    )
+    paths = _db_paths(tmp_path / "db")
+
+    results = run_pipeline(runtime_dir, assess_limit=0, **paths)
+    capsys.readouterr()
+
+    empty_item = next(
+        item for item in results if item.filename == "13_empty.txt"
+    )
+    assert empty_item.submission.state == State.STUCK
+    assert empty_item.submission.questions_answered == {}
+    with sqlite3.connect(paths["review_db_path"]) as connection:
+        row = connection.execute(
+            "SELECT kind, reason FROM review_queue WHERE item_id = ?",
+            (f"{empty_item.submission.submission_id}:stuck",),
+        ).fetchone()
+    assert row == ("stuck", "ValueError: no extractable text, needs human")
+
+
+def test_corrupt_pdf_extraction_requests_human_review(tmp_path: Path) -> None:
+    corrupt_pdf = tmp_path / "corrupt.pdf"
+    corrupt_pdf.write_bytes(b"\x00\xffnot a pdf")
+
+    text, note = extract_text(corrupt_pdf)
+
+    assert text == ""
+    assert "no extractable text, needs human" in note
+
+
+def test_image_only_pdf_has_no_extractable_text(tmp_path: Path) -> None:
+    from PIL import Image
+
+    image_pdf = tmp_path / "image-only.pdf"
+    Image.new("RGB", (2, 2), "white").save(image_pdf, "PDF")
+
+    text, note = extract_text(image_pdf)
+
+    assert text == ""
+    assert note == "no extractable text, needs human"
 
 
 def test_resolve_match_records_human_evidence_and_advances_state(

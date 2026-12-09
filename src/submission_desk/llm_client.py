@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 OLLAMA_GENERATE_URL = "http://localhost:11434/api/generate"
 DEFAULT_MODEL = "llama3.2:3b"
 REQUEST_TIMEOUT_SECONDS = 120.0
+CONNECT_TIMEOUT_SECONDS = 3.0
 RETRY_COUNT = 1
 
 
@@ -41,7 +42,9 @@ def _request_output(prompt: str, schema: type[BaseModel], system: str | None) ->
         response = httpx.post(
             OLLAMA_GENERATE_URL,
             json=request,
-            timeout=REQUEST_TIMEOUT_SECONDS,
+            timeout=httpx.Timeout(
+                REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS
+            ),
         )
     except httpx.ConnectError as error:
         raise OllamaUnavailableError(
