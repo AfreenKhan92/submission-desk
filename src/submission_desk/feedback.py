@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -58,6 +59,24 @@ CHECK_NAME_LABELS: dict[str, str] = {
 RAW_CHECK_NAMES: tuple[str, ...] = tuple(
     name for name in CHECK_NAME_LABELS if "_" in name or name == "timeout"
 )
+BANNED_FEEDBACK_WORDS: tuple[str, ...] = (
+    "quote",
+    "supporting",
+    "evidence",
+    "model",
+    "confidence",
+    "band",
+    "method",
+)
+
+
+def find_banned_feedback_words(text: str) -> tuple[str, ...]:
+    """Return any banned internal/rubric terms present as words in student text."""
+    return tuple(
+        word
+        for word in BANNED_FEEDBACK_WORDS
+        if re.search(rf"\b{re.escape(word)}\b", text, re.IGNORECASE)
+    )
 
 
 def translate_check_name(case_name: str) -> str:
@@ -66,8 +85,16 @@ def translate_check_name(case_name: str) -> str:
 
 
 def _format_failed_cases(failed_cases: Sequence[object]) -> str:
-    translated = [translate_check_name(str(case)) for case in failed_cases]
-    return ", ".join(dict.fromkeys(translated))
+    translated = list(
+        dict.fromkeys(translate_check_name(str(case)) for case in failed_cases)
+    )
+    if not translated:
+        return ""
+    if len(translated) == 1:
+        return translated[0]
+    if len(translated) == 2:
+        return f"{translated[0]} or {translated[1]}"
+    return f"{', '.join(translated[:-1])} or {translated[-1]}"
 
 
 def _code_facts(draft: QuestionBandDraft) -> dict | None:
@@ -83,8 +110,10 @@ def _code_facts(draft: QuestionBandDraft) -> dict | None:
 
 def build_feedback_lines(
     drafts: Sequence[QuestionBandDraft],
+    *,
+    q1_over_200_words: bool = False,
 ) -> tuple[str, ...]:
-    """Create two or three short feedback lines from verified draft facts."""
+    """Create two or three short feedback lines from deterministic facts only."""
     lines: list[str] = []
     for draft in sorted(drafts, key=lambda item: item.question_no):
         facts = _code_facts(draft)
@@ -144,7 +173,7 @@ def build_feedback_lines(
             elif facts.get("failed_cases"):
                 cases = _format_failed_cases(facts["failed_cases"])
                 lines.append(
-                    f"Q3: Your checker used a stack but did not pass on {cases}; "
+                    f"Q3: Your checker used a stack but did not pass the cases with {cases}; "
                     "compare each closer with the opener at the top."
                 )
             else:
@@ -193,11 +222,23 @@ def build_feedback_lines(
                 f"Q{draft.question_no}: Thank you for submitting your answer. "
                 "A professor will review it before any final mark is decided."
             )
+        elif draft.question_no == 1:
+            if q1_over_200_words:
+                lines.append(
+                    "Q1: We found no factual errors in your comparison of linked "
+                    "lists and arrays, though your answer went over the 200-word "
+                    "limit (a 3-mark penalty applies)."
+                )
+            else:
+                lines.append(
+                    "Q1: We found no factual errors in your comparison of linked "
+                    "lists and arrays, and you stayed within the word limit. "
+                    "Nicely done."
+                )
         elif draft.status == "draft" and draft.quote_ok:
             lines.append(
-                f"Q{draft.question_no}: Your explanation includes a matching "
-                "supporting quote. Connect the conclusion to a specific step in "
-                "your method to make the reasoning clear."
+                f"Q{draft.question_no}: Thank you for your explanation; the "
+                "checked details are consistent with your answer. Nicely done."
             )
         else:
             lines.append(

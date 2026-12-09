@@ -137,10 +137,14 @@ def test_feedback_samples_pick_by_rule_match_section6_and_translate_check_names(
         assert f"Draft token `{token}`" in section6_text
 
     assert "did not finish in time" in section8_text
-    assert "nested brackets" in section8_text
-    assert "closers that do not match their opener" in section8_text
+    assert (
+        "Q3: Your checker used a stack but did not pass the cases with nested "
+        "brackets or closers that do not match their opener; compare each "
+        "closer with the opener at the top."
+    ) in section8_text
     for raw_name in feedback.RAW_CHECK_NAMES:
         assert raw_name not in section8_text
+    assert feedback.find_banned_feedback_words(section8_text) == ()
 
 
 def test_generated_evaluation_section8_tokens_in_section6_and_no_raw_checks() -> None:
@@ -160,6 +164,7 @@ def test_generated_evaluation_section8_tokens_in_section6_and_no_raw_checks() ->
         assert f"Draft token `{token}`" in section6
     for raw_name in feedback.RAW_CHECK_NAMES:
         assert raw_name not in section8
+    assert feedback.find_banned_feedback_words(section8) == ()
 
 
 def test_draft_reason_does_not_end_with_duplicate_period() -> None:

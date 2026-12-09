@@ -230,3 +230,119 @@ def test_draft_assessment_persists_feedback_for_draft_ready_students(
             item["token"], db_dir / "assessment.sqlite3"
         ) == item["feedback_lines"]
     assert feedback.get_class_summary(db_dir / "assessment.sqlite3")
+
+
+def test_q1_feedback_is_deterministic_and_q3_failure_line_is_plain_english() -> None:
+    q1_clean = build_feedback_lines(
+        [_draft(1, reason="Model commentary mentions confidence, band, quote, method.")]
+    )
+    assert (
+        q1_clean[0]
+        == "Q1: We found no factual errors in your comparison of linked lists and "
+        "arrays, and you stayed within the word limit. Nicely done."
+    )
+
+    q1_over = build_feedback_lines(
+        [_draft(1, reason="Clear comparison.")],
+        q1_over_200_words=True,
+    )
+    assert "stayed within the word limit" not in q1_over[0]
+    assert "200-word limit" in q1_over[0]
+
+    q1_held = build_feedback_lines(
+        [_draft(1, status="professor_to_check", quote_ok=False, reason="unclear")]
+    )
+    assert (
+        q1_held[0]
+        == "Q1: Thank you for submitting your answer. A professor will review "
+        "it before any final mark is decided."
+    )
+
+    q1_finding = build_feedback_lines(
+        [_draft(1, reason="Deterministic factual checks: linked-list index access claimed O(1)")]
+    )
+    assert "linked-list index access is O(1)" in q1_finding[0]
+
+    q3_failed = build_feedback_lines(
+        [
+            _draft(
+                3,
+                band="Partial",
+                status="professor_to_check",
+                reason=(
+                    'Code-check facts: {"defined": true, "parses": true, '
+                    '"all_tests_pass": false, "uses_stack": true, '
+                    '"failed_cases": ["wrong_nesting", "wrong_closer"]}'
+                ),
+            )
+        ]
+    )
+    assert (
+        q3_failed[0]
+        == "Q3: Your checker used a stack but did not pass the cases with nested "
+        "brackets or closers that do not match their opener; compare each "
+        "closer with the opener at the top."
+    )
+
+
+def test_no_banned_words_in_cs201_run_feedback_drafts(tmp_path, capsys) -> None:
+    runtime_dir = tmp_path / "runtime"
+    build_cs201_runtime(CS201_PACK, runtime_dir)
+    db_dir = tmp_path / "db"
+    db_paths = {
+        "identity_db_path": db_dir / "identity.sqlite3",
+        "submission_db_path": db_dir / "submissions.sqlite3",
+        "assessment_db_path": db_dir / "assessment.sqlite3",
+        "review_db_path": db_dir / "review.sqlite3",
+        "audit_db_path": db_dir / "audit.sqlite3",
+        "trace_path": db_dir / "trace.log",
+    }
+    results = run_pipeline(runtime_dir, assess_limit=0, **db_paths)
+    capsys.readouterr()
+
+    calls = {"q1": 0}
+
+    def fake_ask(prompt: str, schema, system: str = "", **kwargs):
+        marker = "):\n"
+        answer_text = prompt.split(marker, 1)[1].strip() if marker in prompt else ""
+        first_line = answer_text.splitlines()[0].strip() if answer_text else "answer"
+        if "Question Q1" in prompt:
+            calls["q1"] += 1
+            if calls["q1"] == 1:
+                return json.dumps(
+                    {
+                        "band": "unclear",
+                        "evidence_quote": first_line[:60],
+                        "reason": "Model low confidence with quote and method.",
+                        "confidence": 0.4,
+                    }
+                )
+        return json.dumps(
+            {
+                "band": "Good",
+                "evidence_quote": first_line[:60],
+                "reason": "Model assessment note with quote and method.",
+                "confidence": 0.9,
+            }
+        )
+
+    drafts = approve.run_cs201_draft_assessment(
+        runtime_dir,
+        db_dir,
+        pipeline_results=results,
+        ask_fn=fake_ask,
+    )
+
+    assert drafts
+    for item in drafts:
+        q1_over = (item.get("q1_penalty") or 0) > 0
+        lines = item["feedback_lines"]
+        assert lines
+        for line in lines:
+            assert feedback.find_banned_feedback_words(line) == ()
+        for question in item["questions"]:
+            per_question_lines = build_feedback_lines(
+                [question], q1_over_200_words=q1_over
+            )
+            for line in per_question_lines:
+                assert feedback.find_banned_feedback_words(line) == ()

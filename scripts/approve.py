@@ -281,7 +281,10 @@ def run_cs201_draft_assessment(
         if persisted is not None and persisted.state == State.DRAFT_READY:
             feedback.save_feedback_draft(
                 token,
-                feedback.build_feedback_lines(drafts),
+                feedback.build_feedback_lines(
+                    drafts,
+                    q1_over_200_words=q1_over,
+                ),
                 ass_db,
             )
     q1_over_limit_count = sum(

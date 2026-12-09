@@ -127,8 +127,9 @@ def _sample_b_rank(index: int, item: dict) -> tuple[int, int, int, int]:
 def _render_sample_lines(item: dict) -> list[str]:
     """Render one anonymous feedback sample labeled with its actual 8-char token."""
     questions = item.get("questions") or ()
+    q1_over = bool((item.get("q1_penalty") or 0) > 0)
     sample_lines = (
-        feedback.build_feedback_lines(questions)
+        feedback.build_feedback_lines(questions, q1_over_200_words=q1_over)
         if questions
         else (item.get("feedback_lines") or ())
     )
