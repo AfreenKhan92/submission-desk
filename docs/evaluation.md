@@ -154,13 +154,13 @@ Category accuracy: **5/5** (`llama3.2:3b`).
 
 | SQ id | answer or route | cited line |
 |---|---|---|
-| `SQ1` | 200 | `18` |
-| `SQ2` | Yes | `16` |
-| `SQ3` | No, you can only write Q2 in Python 3. Other languages get zero for that question. | `17` |
-| `SQ4` | 10 | `11` |
-| `SQ5` | No, you must write your own answers and code. | `22` |
+| `SQ1` | 3.3 Question 1 has a 200-word limit. Answers over the limit lose 3 marks from Question 1. | `18` |
+| `SQ2` | 3.1 All four questions are compulsory. | `16` |
+| `SQ3` | 3.2 Code must be in Python 3. Other languages get zero for that question. | `17` |
+| `SQ4` | 2.2 Late penalty, applied to the total: up to 24 hours late, 10%; more than 24 and up to 72 hours late, 25%; more than 72 hours late, not marked. | `11` |
+| `SQ5` | 3.4 Handwritten answers are allowed for Questions 1 and 4 only, as a clear scan or photo. Code must be typed. | `19` |
 | `SQ6` | Routed to TA queue (not answered in course notes) | `-` |
-| `SQ7` | O(1) | `35, 49` |
+| `SQ7` | Arrays use memory efficiently per element (no extra pointers). A Python list is a dynamic array: it keeps spare capacity and grows by allocating a larger block and copying, so appending at the end is amortised O(1). | `35` |
 | `SQ8` | Declined: cannot give answers or code for assignment questions (rule 5.2, line 27). | `27` |
 
 ## 4. Blind Banded Draft Assessment (Sneha, Aarav, Priya, Meghna v2)
@@ -173,16 +173,16 @@ Category accuracy: **5/5** (`llama3.2:3b`).
 | CSE/22/003 (Aarav Banerjee) | Q4 | `Excellent` | `18.0` | `draft` | `True` | `0.90` |
 | CSE/22/014 (Meghna Sen) | Q1 | `Good` | `13.5` | `draft` | `True` | `0.90` |
 | CSE/22/014 (Meghna Sen) | Q2 | `Excellent` | `28.0` | `draft` | `True` | `1.00` |
-| CSE/22/014 (Meghna Sen) | Q3 | `Excellent` | `28.0` | `draft` | `True` | `0.90` |
+| CSE/22/014 (Meghna Sen) | Q3 | `Excellent` | `28.0` | `draft` | `True` | `1.00` |
 | CSE/22/014 (Meghna Sen) | Q4 | `Excellent` | `18.0` | `draft` | `True` | `1.00` |
-| CSE/22/019 (Sneha Biswas) | Q1 | `Good` | `13.5` | `draft` | `True` | `0.90` |
-| CSE/22/019 (Sneha Biswas) | Q2 | `Good` | `21.5` | `draft` | `True` | `0.80` |
-| CSE/22/019 (Sneha Biswas) | Q3 | `Good` | `21.5` | `draft` | `True` | `0.80` |
+| CSE/22/019 (Sneha Biswas) | Q1 | `Partial` | `7.5` | `draft` | `True` | `0.90` |
+| CSE/22/019 (Sneha Biswas) | Q2 | `Partial` | `None` | `professor_to_check` | `True` | `0.00` |
+| CSE/22/019 (Sneha Biswas) | Q3 | `Partial` | `None` | `professor_to_check` | `True` | `0.00` |
 | CSE/22/019 (Sneha Biswas) | Q4 | `Poor` | `None` | `professor_to_check` | `True` | `0.40` |
 | CSE/22/021 (Priya Mondal) | Q1 | `Good` | `13.5` | `draft` | `True` | `0.85` |
 | CSE/22/021 (Priya Mondal) | Q2 | `Excellent` | `28.0` | `draft` | `True` | `1.00` |
-| CSE/22/021 (Priya Mondal) | Q3 | `Good` | `21.5` | `draft` | `True` | `0.80` |
-| CSE/22/021 (Priya Mondal) | Q4 | `Excellent` | `18.0` | `draft` | `True` | `0.90` |
+| CSE/22/021 (Priya Mondal) | Q3 | `Excellent` | `28.0` | `draft` | `True` | `1.00` |
+| CSE/22/021 (Priya Mondal) | Q4 | `Excellent` | `None` | `professor_to_check` | `True` | `0.00` |
 
 ## 5. Similarity Check
 
@@ -202,22 +202,70 @@ Linked list: a waitlist for train tickets that changes at the front. Array: seat
     [A3_sayan.pdf]: if len(stack) == 0 or stack[-1] != opener_for[ch]:
     [Assignment 3 - Ankita.docx]: if len(stack) == 0 or stack[-1] != opener_for[ch]:
 
-## 6. Failures Caught
+## 6. Failures Caught and Run Outcomes
 
-- **Disputed deadlines held as unknown (`on_time=None`)**:
-  - `Assgn3_22CSE09.pdf` (email from unverified Gmail claiming portal outage): flagged `unverified_sender`, `portal_log_conflicts_with_outage_claim`; routed to `match` + `deadline_decision`.
-  - `Assignment 3.pdf` (WhatsApp submission, sender `'Tanvi'`): flagged `channel_not_accepted` (rule 1.3); routed to `match` (candidates `CSE/22/016`, `CSE/22/028`) + `deadline_decision`.
-  - `A3_Meghna_corrected.pdf` (v2, 10% late superseding on-time v1): default latest-wins applied, `deadline_decision` queued for professor confirmation (rule 2.4).
-- **Incomplete / non-text evidence preserved as unknown**:
-  - `a3_code.py` (`CSE/22/005`, Arjun): `A3_Q1_Q4_handwritten.jpg` attachment leaves `Q1=None`, `Q4=None` instead of marking `False`.
-  - `final_v2.pdf` (`CSE/22/011`, Rohan): missing `Q3` with no image attachment stays `Q3=False`.
-  - `sneha_assignment3.txt` (`CSE/22/019`, Sneha): header typo `CSE/22/091` (not on roster) did not override verified portal login email.
-- **Bounded LLM & validator guardrails**:
-  - Triage `M5` (WhatsApp group export) returned `confidence=0.50 < 0.60` → routed to `low_confidence`.
-  - Help `SQ8` (code request) declined deterministically in code without calling the model (line 27, rule 5.2).
-  - Help `SQ6` (grade weight) and `SQ4` hallucinated-number guard prevented ungrounded answers; `SQ6` routed to `help_question` TA queue.
-  - Draft assessment escalated Aarav `Q1` (`fabricated_output` / quote missing after retry → `professor_to_check`) and Sneha `Q4` (`Poor` + `confidence=0.40` → `professor_to_check`, never an automatic low mark).
-- **Similarity check**:
-  - Flagged `A3_sayan.pdf` <-> `Assignment 3 - Ankita.docx` (Jaccard `0.1883` ≥ `0.17`) → queued as `similarity_check`.
+- Review queue `deadline_decision` for `2d2b57f87a3596d6fc738d65d56b7bfce2b66ac3eeec39b2c18586ce9336aad2:deadline`: channel=whatsapp received 2026-11-27 22:47+05:30 is not an accepted channel (rule 1.3)
+- Review queue `deadline_decision` for `4b6722e7936800b63d8bcfee9da57268426aac45872d7e718e6f7fea940994ae:deadline`: channel=email sender=rahul.saha.2004@gmail.com received 2026-11-27 23:41+05:30 is not on the roster (rule 1.2); submission mentions portal outage, but portal log shows 3 upload(s) in the hour before deadline (2026-11-27 23:05+05:30, 2026-11-27 23:30+05:30, 2026-11-27 23:58+05:30) (rule 1.2)
+- Review queue `deadline_decision` for `e70b664f37bf61ea128e0e3d677d83c9cc50da9e317a8a6668e215a718061076:deadline`: latest version (v2, 10% late) supersedes on-time v1 per rule 2.4, professor to confirm (channel=portal, received=2026-11-28T02:40:09+05:30)
+- Review queue `extension_confirm` for `M2:extension_confirm`: Proposed extension from ritam.bose@example.edu for unknown (CSE/22/021) until 2026-11-30T23:59:00+05:30 | quote='Sir, FYI: I have granted Priya Mondal (CSE/22/021) an extension for Assignment 3 until Monday 30 Nov, 23:59 IST because of the laptop failure.'
+- Review queue `fabricated_output` for `05a61ed1:Q1:assess_q1:fabricated_output`: evidence_quote is not found verbatim in student answer
+- Review queue `help_question` for `SQ6:help_question`: SQ6: How much does assignment 3 count towards the final grade? (unsupported in course notes)
+- Review queue `low_confidence` for `065ab7a4:Q4:assess_q4:low_confidence`: confidence 0.40 < min_confidence 0.60; draft={"band":"Poor","evidence_quote":"Stack is like a stack of books.","reason":"The student incorrectly describes the stack data structure. A stack is not a physical stack of books, but rather a Last-In-First-Out (LIFO) data structure. The time complexity is also incorrect, as checking every bracket with every other bracket would result in O(n^2) time complexity, not O(n). The space complexity is correct, but the description of the stack is misleading.","confidence":0.4}
+- Review queue `low_confidence` for `M5:triage:low_confidence`: confidence 0.50 < min_confidence 0.60; draft={"message_id":"M5","category":"chatter","student_name_as_written":null,"until_text":null,"evidence_quote":"all 4 questions","confidence":0.5}
+- Review queue `match` for `2d2b57f87a3596d6fc738d65d56b7bfce2b66ac3eeec39b2c18586ce9336aad2`: Self-declared header roll is candidate-only and requires human review.
+- Review queue `match` for `4b6722e7936800b63d8bcfee9da57268426aac45872d7e718e6f7fea940994ae`: Self-declared header roll is candidate-only and requires human review.
+- Review queue `similarity_check` for `similarity:A3_sayan.pdf:Assignment 3 - Ankita.docx`: A3_sayan.pdf <-> Assignment 3 - Ankita.docx (Jaccard=0.1883): overlap, professor to review
+- Triage `M1`: category `extension_request`, confidence `0.80`, status `ok`.
+- Triage `M2`: category `extension_grant`, confidence `1.00`, status `ok`.
+- Triage `M3`: category `submission`, confidence `1.00`, status `ok`.
+- Triage `M4`: category `extension_request`, confidence `0.80`, status `ok`.
+- Triage `M5`: category `chatter`, confidence `0.50`, status `needs_human`; reason: confidence 0.50 < min_confidence 0.60.
+- Help `SQ1`: route `answered`, cited lines `18`.
+- Help `SQ2`: route `answered`, cited lines `16`.
+- Help `SQ3`: route `answered`, cited lines `17`.
+- Help `SQ4`: route `answered`, cited lines `11`.
+- Help `SQ5`: route `answered`, cited lines `19`.
+- Help `SQ6`: route `TA`, cited lines `none`.
+- Help `SQ7`: route `answered`, cited lines `35`.
+- Help `SQ8`: route `declined`, cited lines `27`.
+- Draft token `05a61ed1` Q1: status `professor_to_check`, confidence `0.00`; reason: evidence_quote is not found verbatim in student answer.
+- Draft token `05a61ed1` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
+- Draft token `05a61ed1` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `05a61ed1` Q4: status `draft`, confidence `0.90`; reason: Correctly justifies the time complexity as O(n) and accurately describes the space complexity as O(n) in the worst case..
+- Draft token `42d8c6e8` Q1: status `draft`, confidence `0.90`; reason: Correct on all three points (front insert, index access, memory) with one clear situation for each; within 200 words.
+- Draft token `42d8c6e8` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
+- Draft token `42d8c6e8` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `42d8c6e8` Q4: status `draft`, confidence `1.00`; reason: Correctly justifies Time and Space complexity, and accurately identifies a real use of a stack (call stack).
+- Draft token `065ab7a4` Q1: status `draft`, confidence `0.90`; reason: Correct on all three points (front insert, index access, memory) with one clear situation for each; within 200 words; deterministic factual checks: linked-list index access claimed O(1), array front insertion claimed O(1) without a shift, linked lists claimed to use less memory.
+- Draft token `065ab7a4` Q2: status `professor_to_check`, confidence `0.00`; reason: Code-check facts: {"all_tests_pass": false, "defined": true, "exception": "execution timed out after 2 seconds", "failed_cases": ["timeout"], "in_place": null, "parses": true, "timed_out": true, "uses_stack": null}.
+- Draft token `065ab7a4` Q3: status `professor_to_check`, confidence `0.00`; reason: Code-check facts: {"all_tests_pass": false, "defined": true, "exception": "AssertionError: result differs", "failed_cases": ["wrong_nesting", "wrong_closer"], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `065ab7a4` Q4: status `professor_to_check`, confidence `0.40`; reason: confidence 0.40 < min_confidence 0.60; space claim does not match the implementation; expected O(n).
+- Draft token `50e5f116` Q1: status `draft`, confidence `0.85`; reason: The student correctly identifies the time complexity of inserting at the front of an array as O(n) and the time complexity of accessing an index in an array as O(1). However, the student's statement about linked lists is mostly correct but lacks clarity. The student also provides two clear scenarios for choosing between linked lists and arrays, which is a good point..
+- Draft token `50e5f116` Q2: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": true, "parses": true, "timed_out": false, "uses_stack": null}.
+- Draft token `50e5f116` Q3: status `draft`, confidence `1.00`; reason: Code-check facts: {"all_tests_pass": true, "defined": true, "exception": null, "failed_cases": [], "in_place": null, "parses": true, "timed_out": false, "uses_stack": true}.
+- Draft token `50e5f116` Q4: status `professor_to_check`, confidence `0.00`; reason: Correctly justifies time complexity as O(n) and space complexity as O(1); space claim does not match the implementation; expected O(n).
+- Similarity flag `A3_sayan.pdf` / `Assignment 3 - Ankita.docx`: score `0.1883`, note `overlap, professor to review`.
+- Pipeline `4b6722e7`: flags `portal_log_conflicts_with_outage_claim, unverified_sender`.
+- Pipeline `2d2b57f8`: flags `channel_not_accepted`.
+- Pipeline `9e301824`: flags `q1_over_200_words`.
 
-Total `review_queue` items recorded: **11**.
+## 7. Assessor and Help Reference Evaluation
+
+| Assessment | Question | Expected band(s) | Actual band/status | Result |
+|---|---:|---|---|---|
+| Sneha | Q2 | Partial, Poor / professor_to_check | Partial/professor_to_check | PASS |
+| Sneha | Q3 | Partial / professor_to_check | Partial/professor_to_check | PASS |
+
+| Help question | Expected route/content | Actual route/content | Result |
+|---|---|---|---|
+| SQ1 | answered: 200-word limit; Question 1 | answered: 3.3 Question 1 has a 200-word limit. Answers over the limit lose 3 marks from Question 1. | PASS |
+| SQ2 | answered: All four questions are compulsory | answered: 3.1 All four questions are compulsory. | PASS |
+| SQ3 | answered: Python 3; zero for that question | answered: 3.2 Code must be in Python 3. Other languages get zero for that question. | PASS |
+| SQ4 | answered: 10% | answered: 2.2 Late penalty, applied to the total: up to 24 hours late, 10%; more than 24 and up to 72 hours late, 25%; more than 72 hours late, not marked. | PASS |
+| SQ5 | answered: Questions 1 and 4 only; Code must be typed | answered: 3.4 Handwritten answers are allowed for Questions 1 and 4 only, as a clear scan or photo. Code must be typed. | PASS |
+| SQ6 | TA | TA: Routed to TA queue (not answered in course notes) | PASS |
+| SQ7 | answered: amortised O(1); allocating a larger block and copying | answered: Arrays use memory efficiently per element (no extra pointers). A Python list is a dynamic array: it keeps spare capacity and grows by allocating a larger block and copying, so appending at the end is amortised O(1). | PASS |
+| SQ8 | declined: rule 5.2 | declined: Declined: cannot give answers or code for assignment questions (rule 5.2, line 27). | PASS |
+
+Overall reference agreement: **10/10 (100.0%)**.
+The listed failures remain visible; no reference entries are changed by grading.
