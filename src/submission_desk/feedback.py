@@ -37,6 +37,39 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     return connection
 
 
+CHECK_NAME_LABELS: dict[str, str] = {
+    "wrong_nesting": "nested brackets",
+    "wrong_closer": "closers that do not match their opener",
+    "timeout": "did not finish in time",
+    "empty": "empty input",
+    "single": "single-node list",
+    "three": "three-node list",
+    "all_types": "all bracket types",
+    "nested": "valid nested brackets",
+    "empty_closer": "a closing bracket on an empty stack",
+    "unclosed": "unclosed opening brackets",
+    "text_around": "brackets with surrounding text",
+    "function_not_defined": "missing function definition",
+    "execution": "code execution",
+    "worker_start": "check runner startup",
+    "sandbox_setup": "check runner setup",
+    "worker_output": "check runner output",
+}
+RAW_CHECK_NAMES: tuple[str, ...] = tuple(
+    name for name in CHECK_NAME_LABELS if "_" in name or name == "timeout"
+)
+
+
+def translate_check_name(case_name: str) -> str:
+    """Convert an internal code-check identifier into plain English."""
+    return CHECK_NAME_LABELS.get(case_name, case_name.replace("_", " "))
+
+
+def _format_failed_cases(failed_cases: Sequence[object]) -> str:
+    translated = [translate_check_name(str(case)) for case in failed_cases]
+    return ", ".join(dict.fromkeys(translated))
+
+
 def _code_facts(draft: QuestionBandDraft) -> dict | None:
     prefix = "Code-check facts: "
     if not draft.reason.startswith(prefix):
@@ -67,11 +100,12 @@ def build_feedback_lines(
                     "three-node check, but created replacement nodes; rewire the "
                     "original nodes to meet the in-place requirement."
                 )
-            elif facts.get("timed_out"):
+            elif facts.get("timed_out") or "timeout" in (
+                facts.get("failed_cases") or ()
+            ):
                 lines.append(
-                    "Q2: Your reverse function did not finish within the check's "
-                    "time limit; make sure each loop iteration advances to the "
-                    "next node."
+                    "Q2: Your reverse function did not finish in time; make sure "
+                    "each loop iteration advances to the next node."
                 )
             elif facts.get("defined") is False:
                 lines.append(
@@ -79,7 +113,7 @@ def build_feedback_lines(
                     "that function so its behavior can be tested."
                 )
             elif facts.get("failed_cases"):
-                cases = ", ".join(str(case) for case in facts["failed_cases"])
+                cases = _format_failed_cases(facts["failed_cases"])
                 lines.append(
                     f"Q2: Your reverse function did not pass the {cases} check(s); "
                     "trace the pointer updates and verify the returned order."
@@ -108,10 +142,10 @@ def build_feedback_lines(
                         "the question asks; try pushing openers and popping on closers."
                     )
             elif facts.get("failed_cases"):
-                cases = ", ".join(str(case) for case in facts["failed_cases"])
+                cases = _format_failed_cases(facts["failed_cases"])
                 lines.append(
-                    f"Q3: Your checker used a stack but did not pass the {cases} "
-                    "check(s); compare each closer with the opener at the top."
+                    f"Q3: Your checker used a stack but did not pass on {cases}; "
+                    "compare each closer with the opener at the top."
                 )
             else:
                 lines.append(

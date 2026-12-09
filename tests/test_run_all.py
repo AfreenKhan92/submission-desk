@@ -1,9 +1,18 @@
+import re
+from pathlib import Path
+
 from scripts.run_all import build_feedback_sample_lines, build_failures_section
 from submission_desk import feedback
 from submission_desk.assess_cs201 import QuestionBandDraft
 
 
-def _draft(token: str, question_no: int, reason: str) -> QuestionBandDraft:
+def _draft(
+    token: str,
+    question_no: int,
+    reason: str,
+    *,
+    status: str = "draft",
+) -> QuestionBandDraft:
     return QuestionBandDraft(
         token=token,
         question_no=question_no,
@@ -11,8 +20,8 @@ def _draft(token: str, question_no: int, reason: str) -> QuestionBandDraft:
         evidence_quote="",
         reason=reason,
         confidence=0.9,
-        status="draft",
-        suggested_marks=20.0,
+        status=status,
+        suggested_marks=20.0 if status == "draft" else None,
         quote_ok=True,
     )
 
@@ -52,40 +61,105 @@ def test_model_unavailable_is_visible_in_failure_report() -> None:
     ]
 
 
-def test_feedback_samples_include_sneha_using_anonymous_token() -> None:
-    sneha_drafts = [
-        _draft(
-            "ab2580a1-full-token",
-            2,
-            'Code-check facts: {"all_tests_pass": true, "in_place": true}',
-        ),
-        _draft(
-            "ab2580a1-full-token",
-            3,
-            'Code-check facts: {"all_tests_pass": true, "uses_stack": true}',
-        ),
-    ]
+def test_feedback_samples_pick_by_rule_match_section6_and_translate_check_names() -> None:
+    all_draft_token = "5d515b02-all-draft"
+    most_findings_token = "25a9314c-most-findings"
+    other_token = "88d6ac43-other"
+
     summaries = [
         {
-            "token": "a8e4887f-first-token",
-            "feedback_lines": ("Q1: Existing anonymous sample.",),
+            "token": other_token,
+            "questions": [
+                _draft(other_token, 1, "unclear quote", status="professor_to_check"),
+                _draft(
+                    other_token,
+                    2,
+                    'Code-check facts: {"all_tests_pass": true, "in_place": true}',
+                ),
+            ],
         },
         {
-            "token": "new-runtime-token",
-            "student_id": "CSE/22/019",
-            "questions": sneha_drafts,
+            "token": all_draft_token,
+            "questions": [
+                _draft(all_draft_token, 1, "Clear comparison."),
+                _draft(
+                    all_draft_token,
+                    2,
+                    'Code-check facts: {"all_tests_pass": true, "in_place": true}',
+                ),
+                _draft(
+                    all_draft_token,
+                    3,
+                    'Code-check facts: {"all_tests_pass": true, "uses_stack": true}',
+                ),
+            ],
+        },
+        {
+            "token": most_findings_token,
+            "questions": [
+                _draft(
+                    most_findings_token,
+                    1,
+                    "Deterministic factual checks: linked-list index access claimed O(1)",
+                ),
+                _draft(
+                    most_findings_token,
+                    2,
+                    'Code-check facts: {"all_tests_pass": false, "timed_out": true, "failed_cases": ["timeout"]}',
+                    status="professor_to_check",
+                ),
+                _draft(
+                    most_findings_token,
+                    3,
+                    'Code-check facts: {"all_tests_pass": false, "uses_stack": true, "failed_cases": ["wrong_nesting", "wrong_closer"]}',
+                    status="professor_to_check",
+                ),
+            ],
         },
     ]
 
-    lines = build_feedback_sample_lines(summaries)
-    expected_sneha_lines = feedback.build_feedback_lines(sneha_drafts)
+    section6_text = "\n".join(
+        build_failures_section(
+            queue_rows=[],
+            triage_results=[],
+            help_outcomes=[],
+            draft_summaries=summaries,
+            sim_flags=[],
+            pipeline_results=[],
+        )
+    )
+    section8_text = "\n".join(build_feedback_sample_lines(summaries))
 
-    assert lines[:2] == [
-        "Anonymous token `a8e4887f`:",
-        "- Q1: Existing anonymous sample.",
-    ]
-    assert lines[3] == "Anonymous token `ab2580a1`:"
-    assert lines[4:] == [f"- {line}" for line in expected_sneha_lines]
+    printed_tokens = re.findall(r"Anonymous token `([0-9a-f]+)`:", section8_text)
+    assert printed_tokens == ["5d515b02", "25a9314c"]
+    assert "ab2580a1" not in section8_text
+    for token in printed_tokens:
+        assert f"Draft token `{token}`" in section6_text
+
+    assert "did not finish in time" in section8_text
+    assert "nested brackets" in section8_text
+    assert "closers that do not match their opener" in section8_text
+    for raw_name in feedback.RAW_CHECK_NAMES:
+        assert raw_name not in section8_text
+
+
+def test_generated_evaluation_section8_tokens_in_section6_and_no_raw_checks() -> None:
+    eval_path = Path(__file__).resolve().parents[1] / "docs" / "evaluation.md"
+    if not eval_path.is_file():
+        return
+    content = eval_path.read_text(encoding="utf-8")
+    sec6_start = content.index("## 6.")
+    sec7_start = content.index("## 7.")
+    sec8_start = content.index("## 8.")
+    section6 = content[sec6_start:sec7_start]
+    section8 = content[sec8_start:]
+
+    printed_tokens = re.findall(r"Anonymous token `([^`]+)`:", section8)
+    assert len(printed_tokens) == 2
+    for token in printed_tokens:
+        assert f"Draft token `{token}`" in section6
+    for raw_name in feedback.RAW_CHECK_NAMES:
+        assert raw_name not in section8
 
 
 def test_draft_reason_does_not_end_with_duplicate_period() -> None:

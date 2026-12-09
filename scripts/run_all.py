@@ -88,41 +88,101 @@ def build_failures_section(
     return lines or ["- No failure events recorded in this run."]
 
 
-def build_feedback_sample_lines(draft_summaries: list[dict]) -> list[str]:
-    """Render the stored anonymous sample and Sneha's generated feedback sample."""
-    feedback_sample = next(
-        (item for item in draft_summaries if item.get("feedback_lines")), None
-    )
-    lines = (
-        [
-            f"Anonymous token `{feedback_sample['token'][:8]}`:",
-            *[f"- {line}" for line in feedback_sample["feedback_lines"]],
-        ]
-        if feedback_sample is not None
-        else ["No token-only feedback sample was recorded."]
-    )
+def _deterministic_finding_count(questions) -> int:
+    """Count deterministic Q1-Q4 findings recorded on a token's drafts."""
+    count = 0
+    for question in questions:
+        reason = question.reason or ""
+        if question.question_no == 1 and reason.startswith(
+            "Deterministic factual checks: "
+        ):
+            items = reason.removeprefix("Deterministic factual checks: ").split(", ")
+            count += sum(1 for item in items if item.strip())
+        elif question.question_no in {2, 3}:
+            facts = feedback._code_facts(question)
+            if facts is not None:
+                failed_cases = facts.get("failed_cases") or ()
+                count += len(failed_cases)
+                count += int(facts.get("in_place") is False)
+                count += int(facts.get("uses_stack") is False)
+                count += int(facts.get("defined") is False)
+                count += int(
+                    bool(facts.get("timed_out")) and "timeout" not in failed_cases
+                )
+        elif question.question_no == 4 and "space claim does not match" in reason:
+            count += 1
+    return count
 
-    sneha_sample = next(
+
+def _sample_b_rank(index: int, item: dict) -> tuple[int, int, int, int]:
+    """Rank candidates for sample B by professor_to_check drafts and findings."""
+    questions = item.get("questions") or ()
+    prof_checks = sum(
+        1 for question in questions if question.status == "professor_to_check"
+    )
+    findings = _deterministic_finding_count(questions)
+    return (prof_checks + findings, prof_checks, findings, -index)
+
+
+def _render_sample_lines(item: dict) -> list[str]:
+    """Render one anonymous feedback sample labeled with its actual 8-char token."""
+    questions = item.get("questions") or ()
+    sample_lines = (
+        feedback.build_feedback_lines(questions)
+        if questions
+        else (item.get("feedback_lines") or ())
+    )
+    return [
+        f"Anonymous token `{item['token'][:8]}`:",
+        *[f"- {line}" for line in sample_lines],
+    ]
+
+
+def build_feedback_sample_lines(draft_summaries: list[dict]) -> list[str]:
+    """Pick sample A (all draft) and sample B (most checks/findings) by rule."""
+    sample_a = next(
         (
             item
             for item in draft_summaries
-            if item.get("student_id") == "CSE/22/019"
+            if item.get("questions")
+            and all(question.status == "draft" for question in item["questions"])
         ),
         None,
     )
-    if sneha_sample is not None:
-        lines.extend(
-            [
-                "",
-                "Anonymous token `ab2580a1`:",
-                *[
-                    f"- {line}"
-                    for line in feedback.build_feedback_lines(
-                        sneha_sample["questions"]
-                    )
-                ],
-            ]
+    sample_a_token = sample_a["token"] if sample_a is not None else None
+
+    remaining_for_b = [
+        (index, item)
+        for index, item in enumerate(draft_summaries)
+        if item.get("questions") and item.get("token") != sample_a_token
+    ]
+    sample_b = (
+        max(
+            remaining_for_b,
+            key=lambda pair: _sample_b_rank(pair[0], pair[1]),
+        )[1]
+        if remaining_for_b
+        else None
+    )
+
+    if sample_a is None and sample_b is None:
+        fallback = next(
+            (item for item in draft_summaries if item.get("feedback_lines")),
+            None,
         )
+        return (
+            _render_sample_lines(fallback)
+            if fallback is not None
+            else ["No token-only feedback sample was recorded."]
+        )
+
+    lines: list[str] = []
+    for sample in (sample_a, sample_b):
+        if sample is None:
+            continue
+        if lines:
+            lines.append("")
+        lines.extend(_render_sample_lines(sample))
     return lines
 
 
