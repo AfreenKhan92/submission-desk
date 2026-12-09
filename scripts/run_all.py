@@ -16,6 +16,7 @@ from scripts.approve import DEFAULT_DB_DIR, run_cs201_draft_assessment
 from scripts.build_cs201_runtime import build as build_cs201_runtime
 from scripts.grade_cs201 import _display, _original_filename, _rows_for_submission
 from scripts.grade_cs201_assess import build_report as build_assessment_report
+from submission_desk import feedback
 from submission_desk.help_agent import format_help_table, run_help_desk
 from submission_desk.feedback import get_class_summary
 from submission_desk.orchestrator import run_pipeline
@@ -59,7 +60,11 @@ def build_failures_section(
 
     for summary in draft_summaries:
         for question in summary["questions"]:
-            reason = f"; reason: {question.reason}" if question.reason else ""
+            reason = (
+                f"; reason: {question.reason.rstrip().rstrip('.')}"
+                if question.reason
+                else ""
+            )
             lines.append(
                 f"- Draft token `{question.token[:8]}` Q{question.question_no}: "
                 f"status `{question.status}`, confidence `{question.confidence:.2f}`"
@@ -81,6 +86,44 @@ def build_failures_section(
             )
 
     return lines or ["- No failure events recorded in this run."]
+
+
+def build_feedback_sample_lines(draft_summaries: list[dict]) -> list[str]:
+    """Render the stored anonymous sample and Sneha's generated feedback sample."""
+    feedback_sample = next(
+        (item for item in draft_summaries if item.get("feedback_lines")), None
+    )
+    lines = (
+        [
+            f"Anonymous token `{feedback_sample['token'][:8]}`:",
+            *[f"- {line}" for line in feedback_sample["feedback_lines"]],
+        ]
+        if feedback_sample is not None
+        else ["No token-only feedback sample was recorded."]
+    )
+
+    sneha_sample = next(
+        (
+            item
+            for item in draft_summaries
+            if item.get("student_id") == "CSE/22/019"
+        ),
+        None,
+    )
+    if sneha_sample is not None:
+        lines.extend(
+            [
+                "",
+                "Anonymous token `ab2580a1`:",
+                *[
+                    f"- {line}"
+                    for line in feedback.build_feedback_lines(
+                        sneha_sample["questions"]
+                    )
+                ],
+            ]
+        )
+    return lines
 
 
 def main() -> int:
@@ -221,18 +264,8 @@ def main() -> int:
         pipeline_results,
     )
 
-    feedback_sample = next(
-        (item for item in draft_summaries if item.get("feedback_lines")), None
-    )
     class_summary = get_class_summary(ass_db)
-    feedback_lines = (
-        [
-            f"Anonymous token `{feedback_sample['token'][:8]}`:",
-            *[f"- {line}" for line in feedback_sample["feedback_lines"]],
-        ]
-        if feedback_sample is not None
-        else ["No token-only feedback sample was recorded."]
-    )
+    feedback_lines = build_feedback_sample_lines(draft_summaries)
     class_summary_lines = (
         [f"- {line}" for line in class_summary]
         if class_summary
@@ -263,6 +296,8 @@ def main() -> int:
             help_table,
             "",
             "## 4. Blind Banded Draft Assessment (Sneha, Aarav, Priya, Meghna v2)",
+            "",
+            "Names are joined for this table only after assessment; the assessor never sees them.",
             "",
             *draft_lines,
             "",
