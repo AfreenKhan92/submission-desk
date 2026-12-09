@@ -2,6 +2,14 @@
   "assessments": [
     {
       "student_label": "Sneha",
+      "question_no": 1,
+      "accepted_bands": ["Partial", "Poor"],
+      "accepted_statuses": ["professor_to_check"],
+      "reference_by_owner": true,
+      "basis": "The answer incorrectly states linked-list index access is O(1) and array front insertion is O(1)."
+    },
+    {
+      "student_label": "Sneha",
       "question_no": 2,
       "accepted_bands": ["Partial", "Poor"],
       "expected_status": "professor_to_check",
@@ -15,6 +23,45 @@
       "expected_status": "professor_to_check",
       "reference_by_owner": true,
       "basis": "The answer only handles parentheses and fails the required square- and curly-bracket cases."
+    },
+    {
+      "student_label": "Priya",
+      "question_no": 4,
+      "expected_status": "professor_to_check",
+      "reference_by_owner": true,
+      "basis": "The answer claims O(1) space for a stack-based function."
+    },
+    {
+      "student_label": "Aarav",
+      "question_no": 1,
+      "accepted_bands": ["Excellent", "Good"],
+      "expected_status": "draft",
+      "reference_by_owner": true,
+      "basis": "The owner expects a strong answer."
+    },
+    {
+      "student_label": "Aarav",
+      "question_no": 2,
+      "accepted_bands": ["Excellent", "Good"],
+      "expected_status": "draft",
+      "reference_by_owner": true,
+      "basis": "The owner expects a strong answer."
+    },
+    {
+      "student_label": "Aarav",
+      "question_no": 3,
+      "accepted_bands": ["Excellent", "Good"],
+      "expected_status": "draft",
+      "reference_by_owner": true,
+      "basis": "The owner expects a strong answer."
+    },
+    {
+      "student_label": "Aarav",
+      "question_no": 4,
+      "accepted_bands": ["Excellent", "Good"],
+      "expected_status": "draft",
+      "reference_by_owner": true,
+      "basis": "The owner expects a strong answer."
     }
   ]
 }

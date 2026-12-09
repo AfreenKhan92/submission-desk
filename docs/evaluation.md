@@ -251,6 +251,8 @@ Linked list: a waitlist for train tickets that changes at the front. Array: seat
 
 ## 7. Assessor and Help Reference Evaluation
 
+The assessor reference covers 4 students only.
+
 | Assessment | Question | Expected band(s) | Actual band/status | Result |
 |---|---:|---|---|---|
 | Sneha | Q2 | Partial, Poor / professor_to_check | Partial/professor_to_check | PASS |

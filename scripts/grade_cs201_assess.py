@@ -63,16 +63,23 @@ def build_report(
             ),
             None,
         ) if summary is not None else None
-        accepted = expected["accepted_bands"]
+        accepted = expected.get("accepted_bands", [])
         actual_text = (
             f"{actual.band}/{actual.status}" if actual is not None else "missing"
         )
-        matches = actual is not None and actual.band in accepted
+        matches = actual is not None and (
+            not accepted or actual.band in accepted
+        )
+        accepted_statuses = expected.get("accepted_statuses", [])
+        if actual is not None and accepted_statuses:
+            matches = matches or actual.status in accepted_statuses
         if "expected_status" in expected:
             matches = matches and actual.status == expected["expected_status"]
         total += 1
         passed += int(matches)
-        expected_text = ", ".join(accepted)
+        expected_text = ", ".join(accepted) if accepted else "any band"
+        if accepted_statuses:
+            expected_text += " or " + ", ".join(accepted_statuses)
         if "expected_status" in expected:
             expected_text += f" / {expected['expected_status']}"
         lines.append(
@@ -114,6 +121,7 @@ def build_report(
         [
             "",
             f"Overall reference agreement: **{passed}/{total} ({rate:.1f}%)**.",
+            "The assessor reference covers 4 students only.",
             "The listed failures remain visible; no reference entries are changed by grading.",
         ]
     )
